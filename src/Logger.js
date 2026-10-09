@@ -1,643 +1,633 @@
 /*
- * Copyright (c) 2022 Michael Ko. All Rights Reserved.
+ * Copyright (c) 2022 Michael Ko
+ * Licensed under MIT; see LICENSE.md.
  */
+'use strict';
 
-"use strict";
+const Level = require('./Level');
+const LogRequest = require('./LogRequest');
+const resolveLevel = require('./resolveLevel');
+const resolveLevelInput = require('./resolveLevelInput');
+const materializeLevel = require('./internal/materializeLevel');
+const initializeRequest = require('./internal/initializeRequest');
 
-var Level = require("./Level");
+const { expectFunction, callbacks, isPlainObject, synchronous } = require('./internal/callbacks');
+const copyContext = require('./internal/context');
+const replaceMessage = require('./internal/replaceMessage');
+const consoleHandler = require('./consoleHandler');
 
-function expectFunction(val) {
-    if (typeof val !== "function") {
-        throw new TypeError("Expected a function, but found: ", val);
-    }
-    return val;
+// Ordinary and lazy logging share the exact filter/format/dispatch contract.
+function dispatch(logger, request, filters, handlers, formatter) {
+  for (let i = 0; i < filters.length; i++) {
+    if (!synchronous(Reflect.apply(filters[i], logger, [request]), 'filter')) return false;
+  }
+  if (formatter !== null) {
+    const formatted = synchronous(Reflect.apply(formatter, logger, [request]), 'formatter');
+    if (!Object.is(formatted, request.message)) request = replaceMessage(request, formatted);
+  }
+  for (let i = 0; i < handlers.length; i++) synchronous(Reflect.apply(handlers[i], logger, [request]), 'handler');
+  return handlers.length > 0;
 }
 
-var CONSOLE_LOG_FUNCTIONS = {
-    all: console.log,
-    trace: console.trace,
-    debug: console.debug,
-    info: console.info,
-    warn: console.warn,
-    error: console.error,
-    fatal: console.error
-};
-
 /**
- * A <code>Logger</code> object is used to log messages. 
- * A log level can be specified to allow only messages that is equal to or above the minimum severity level 
- * and additionally filters can be added to further narrow down to specific messages.
- * Messages that meet the level requirement and pass the filters will be forwarded to registered handlers to be processed. 
- * Additionally a formatter can be added to format a message before forwarding it to the handlers.
- * 
- * When the constructor is used:
- * - With no argument, it creates a new instance with default constructor options.
- * - With a plain object argument, it creates a new instance with the specified constructor options.
- * - With a Logger instance, it creates a copy of the instance.
- * - As a function, Logger(value) converts the argument to a Logger instance. 
- * If the value is already a Logger, it returns the instance.
- * 
- * Log levels
- * - OFF:   0   ("off")
- * - ALL:   1   ("all")
- * - TRACE: 100 ("trace")
- * - DEBUG: 200 ("debug")
- * - INFO:  300 ("info")
- * - WARN:  400 ("warn")
- * - ERROR: 500 ("error")
- * - FATAL: 600 ("fatal")
- * @param {(Object|Logger)} [arg] constructor options or an instance of logger to copy.
- * @param {string} [arg.name] The name of the Logger.
- * @param {(Level|number|string)} [arg.level] The minimum severity level to log.
- * @param {Function[]} [arg.filters] Message filters.
- * @param {Function[]} [arg.handlers] Message handlers.
- * @param {Function} [arg.formatter] Message formatter.
- * @author Michael Ko (koyote130708@gmail.com)
- * @version 1.0.0
- * @namespace Logger
+ * Creates a synchronous logger with configurable severity, filters, formatting and handlers.
+ * A factory call with an existing logger reuses it. `new Logger(logger)` copies its configuration arrays independently.
+ * Other new loggers start without handlers. Callbacks receive one request with the logger as `this`; a formatter replaces only the message.
+ *
+ * @param {Object|Logger|null} [options] Optional name, level, filters, handlers, formatter, and context. Nullish uses defaults.
+ * @param {*} [options.name] String-converted; nullish clears the name.
+ * @param {Level|number|string} [options.level] Minimum severity; defaults to `Level.ALL`. Explicit invalid values including `null` throw.
+ * @param {Function[]|null} [options.filters] Ordered synchronous predicates; defaults to an empty array.
+ * @param {Function[]|null} [options.handlers] Ordered synchronous handlers; defaults to an empty array.
+ * @param {Function|null} [options.formatter] Synchronous request-to-message formatter.
+ * @param {Object|null} [options.context] Own enumerable string and symbol keys are copied and shallow-frozen.
+ * @returns {Logger} The supplied logger unchanged, or a new logger built from the options.
+ * @throws {TypeError} Invalid options, levels or callback collections.
+ * @throws {Error} Propagates errors from user accessors or name conversion.
+ * @example
+ * const records = [];
+ * const logger = new Logger({ level: Level.INFO, handlers: [request => records.push(request)] });
+ * logger.info("ready");                  // => true
+ * records[0].message;                    // => "ready"
+ * logger.debug("details");               // => false
+ *
+ * new Logger().info("no destination");   // => false; this logger has no handlers
+ * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggeroptions
  */
-function Logger(arg) {
-    if (this instanceof Logger) {
-        arg = arg != null ? arg : {};
-        if (arg != null && arg.constructor === Object) {
-            this._name = null;
-            this._level = Level.ALL;
-            this._filters = [];
-            this._handlers = [];
-            this._formatter = null;
-
-            if (arg.name != null) {
-                this.setName(arg.name);
-            }
-
-            if (arg.level !== undefined) {
-                this.setLevel(arg.level);
-            }
-
-            if (arg.filters != null) {
-                for (var i = 0; i < arg.filters.length; i++) {
-                    this.addFilter(arg.filters[i]);
-                }
-            }
-
-            if (arg.handlers != null) {
-                for (var i = 0; i < arg.handlers.length; i++) {
-                    this.addHandler(arg.handlers[i]);
-                }
-            }
-
-            if (arg.formatter != null) {
-                this.setFormatter(arg.formatter);
-            }
-        } else if (arg instanceof Logger) {
-            var other = arg;
-            this._name = other.getName();
-            this._level = other.getLevel();
-            this._filters = other.getAllFilters().slice();
-            this._handlers = other.getAllHandlers().slice();
-            this._formatter = other.getFormatter();
-        } else {
-            throw new TypeError("Expected a plain object or an instance of Logger, but found: " + arg);
-        }
-    } else {
-        if (arg instanceof Logger) {
-            return arg;
-        }
-        return new Logger(arg);
-    }
+function Logger(options) {
+  if (!(this instanceof Logger)) return options instanceof Logger ? options : new Logger(options);
+  if (options instanceof Logger) {
+    this._name = options.getName();
+    this._level = options.getLevel();
+    this._filters = options.getAllFilters();
+    this._handlers = options.getAllHandlers();
+    this._formatter = options.getFormatter();
+    this._context = options._context;
+    return;
+  }
+  if (options == null) options = {};
+  if (!isPlainObject(options)) throw new TypeError('Logger options must be a plain object or Logger instance.');
+  this._name = null;
+  this._level = Level.ALL;
+  this._filters = callbacks(options.filters, 'filters');
+  this._handlers = callbacks(options.handlers, 'handlers');
+  this._formatter = null;
+  const context = options.context;
+  this._context = context == null ? undefined : copyContext(context);
+  // Read accessor-backed options once, matching the handler factories.
+  const name = options.name;
+  if (name != null) this.setName(name);
+  const level = options.level;
+  if (level !== undefined) this.setLevel(level);
+  const formatter = options.formatter;
+  if (formatter != null) this.setFormatter(formatter);
 }
 
 Object.assign(Logger.prototype, {
-    /**
-     * Returns the name of this Logger.
-     * @returns {string} The name of this Logger.
-     * @since 1.0.0
-     */
-    getName: function () {
-        return this._name;
-    },
-    /**
-     * Sets the name of this Logger.
-     * @param {string} name The new name.
-     * @returns {Logger} This Logger instance.
-     * @since 1.0.0
-     */
-    setName: function (name) {
-        this._name = name != null ? String(name) : null;
-        return this;
-    },
-    /**
-     * Returns the log level specified for this Logger.
-     * @returns {Level} The log level.
-     * @since 1.0.0
-     */
-    getLevel: function () {
-        return this._level;
-    },
-    /**
-     * Sets the minimum severity level that is allowed to be logged by this Logger. 
-     * Only messages with a severity level equal to or higher than the specified level will be logged 
-     * and if the log level is set to Level.OFF, no messages will be logged.
-     * @param {Level} level The log level.
-     * @returns {Logger} This Logger instance.
-     * @example 
-     * // log all messages
-     * logger.setLevel(Level.ALL);
-     * 
-     * // log only messages with a severity level equal to Level.INFO or higher. 
-     * logger.setLevel(Level.INFO);
-     * 
-     * // turn off logging
-     * logger.setLevel(Level.OFF);
-     * @since 1.0.0
-     */
-    setLevel: function (level) {
-        this._level = Level.get(level) || Level(level);
-        return this;
-    },
-    /**
-     * Returns all of the message filters attached to this Logger.
-     * @returns {Function[]} The filter functions in a new array.
-     * @since 1.0.0
-     */
-    getAllFilters: function () {
-        return this._filters.slice();
-    },
-    /**
-     * Adds a message filter which tests if a message should be forwarded to the handlers. 
-     * A truthy value must be returned from all the filters attached in order 
-     * for the message to be forwarded to the handlers for processing.
-     * @param {messageCallback} filter The filter function to add.
-     * @returns {Logger} This Logger instance.
-     * @example
-     * // add a filter that only accepts string messages.
-     * logger.addFilter((level, msg) => {
-     *      return typeof msg === "string";
-     * });
-     * 
-     * logger.info("hi"); // => logged
-     * logger.info(1);    // => not logged
-     * @since 1.0.0
-     */
-    addFilter: function (filter) {
-        this._filters.push(expectFunction(filter));
-        return this;
-    },
-    /**
-     * Removes a message filter from this Logger.
-     * @param {Function} filter The filter function to remove.
-     * @returns {Logger} This Logger instance.
-     * @since 1.0.0
-     */
-    removeFilter: function (filter) {
-        var index = this._filters.indexOf(filter);
-        if (index >= 0) {
-            this._filters.splice(index, 1);
-        }
-        return this;
-    },
-    /**
-     * Removes all message filters from this Logger.
-     * @returns {Logger} This Logger instance.
-     * @since 1.0.0
-     */
-    clearFilters: function () {
-        this._filters = [];
-        return this;
-    },
-    /**
-     * Returns all of the log handlers attached to this Logger.
-     * @returns {Function[]} The handler functions in a new array.
-     * @since 1.0.0
-     */
-    getAllHandlers: function () {
-        return this._handlers.slice();
-    },
-    /**
-     * Adds a message handler which will process messages that meet both the minimum severity level and filters.
-     * @param {messageCallback} handler The handler function to add.
-     * @returns {Logger} This Logger instance.
-     * @example
-     * // log messages to the console.
-     * logger.addHandler((level, msg) => {
-     *      console.log(level.name, msg);
-     * });
-     * @since 1.0.0
-     */
-    addHandler: function (handler) {
-        this._handlers.push(expectFunction(handler));
-        return this;
-    },
-    /**
-     * Removes a message handler from this Logger.
-     * @param {Function} handler The handler function to remove.
-     * @returns {Logger} This Logger instance.
-     * @since 1.0.0
-     */
-    removeHandler: function (handler) {
-        var index = this._handlers.indexOf(handler);
-        if (index >= 0) {
-            this._handlers.splice(index, 1);
-        }
-        return this;
-    },
-    /**
-     * Removes all message handlers from this Logger.
-     * @returns {Logger} This Logger instance.
-     * @since 1.0.0
-     */
-    clearHandlers: function () {
-        this._handlers = [];
-        return this;
-    },
-    /**
-     * Returns the current message formatter.
-     * @returns {Function} The formatter function if specified; null otherwise.
-     * @since 1.0.0
-     */
-    getFormatter: function () {
-        return this._formatter || null;
-    },
-    /**
-     * Sets a message formatter to format accepted messages before forwarding to the handlers.
-     * @param {messageCallback} formatter The formatter function to use to format messages.
-     * @returns {Logger} This Logger instance.
-     * @example 
-     * // prefix the level name.
-     * logger.setFormatter((level, msg) => {
-     *      return level.name + ":" + msg;
-     * });
-     * 
-     * logger.info("hello"); // => logs "info:hello"
-     * @since 1.0.0
-     */
-    setFormatter: function (formatter) {
-        this._formatter = formatter != null ? expectFunction(formatter) : null;
-        return this;
-    },
-    /**
-     * Logs a message with the specified level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * @param {(number|string|Level)} level The message level.
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    log: function (level, msg) {
-        if (!level || this._level.value === Level.OFF.value) {
-            return false;
-        }
+  /**
+   * Returns the optional logger name.
+   *
+   * @returns {string | null} The logger name, or `null` when no name is set.
+   * @example
+   * const logger = new Logger({ name: "checkout" });
+   * logger.getName();              // => "checkout"
+   * new Logger().getName();        // => null
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetname
+   */
+  getName: function () {
+    return this._name;
+  },
 
-        var levelObj = Level.get(level) || Level(level);
+  /**
+   * Sets or clears the logger name.
+   * Nullish input clears the name; other values are string-converted.
+   *
+   * @param {*} [name] String-converted; nullish clears the name.
+   * @returns {this} The same logger instance, for chaining.
+   * @throws {Error} Propagates errors from string conversion.
+   * @example
+   * const logger = new Logger();
+   * logger.setName("checkout").getName();  // => "checkout"
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggersetnamename
+   */
+  setName: function (name) {
+    this._name = name == null ? null : String(name);
+    return this;
+  },
 
-        if (!levelObj.value || this._level.value > levelObj.value) {
-            return false;
-        }
+  /**
+   * Creates an independently configurable logger with merged context.
+   * Own enumerable string and symbol keys override existing context keys. Nested values and callback functions remain shared.
+   * The new logger does not inherit later configuration changes from the original.
+   *
+   * @param {Object} context Own enumerable string and symbol keys shallow-merge over current context.
+   * @returns {Logger} A new base `Logger` with copied configuration arrays and merged, shallow-frozen context.
+   * @throws {TypeError} The supplied context is not a plain object.
+   * @throws {Error} Propagates errors from context getters.
+   * @example
+   * const memory = createMemoryHandler();
+   * const parent = new Logger({ name: "checkout", handlers: [memory] });
+   * const child = parent.withContext({ requestId: "R1" });
+   * child.info("ready");                       // => true
+   * memory.getRecords()[0].context.requestId;  // => "R1"
+   * child.setLevel("warn");
+   * parent.getLevel() === Level.ALL;           // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerwithcontextcontext
+   */
+  withContext: function (context) {
+    const logger = new Logger(this);
+    logger._context = copyContext(context, logger._context);
+    return logger;
+  },
 
-        var args = Array.prototype.slice.call(arguments, 1);
-        args.unshift(levelObj);
+  /**
+   * Returns the minimum severity accepted by the logger.
+   *
+   * @returns {Level} The resolved threshold as a `Level` instance.
+   * @example
+   * const logger = new Logger();
+   * logger.getLevel() === Level.ALL;   // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetlevel
+   */
+  getLevel: function () {
+    return this._level;
+  },
 
-        for (var i = 0; i < this._filters.length; i++) {
-            if (!this._filters[i].apply(this, args.slice())) {
-                return false;
-            }
-        }
+  /**
+   * Sets the minimum severity accepted by the logger.
+   * `Level.OFF` disables logging. Configuration changes affect subsequent calls.
+   *
+   * @param {Level|number|string} level Minimum severity; built-in name, Level, finite number, or decimal numeric string.
+   * @returns {this} The same logger instance, for chaining.
+   * @throws {TypeError} The level cannot be resolved to a finite severity.
+   * @example
+   * const logger = new Logger();
+   * logger.setLevel("warn").getLevel() === Level.WARN;   // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggersetlevellevel
+   */
+  setLevel: function (level) {
+    const resolved = resolveLevel(level);
+    if (!resolved)
+      throw new TypeError(
+        'level must be a Level, built-in name, or finite number (decimal numeric strings are accepted).'
+      );
+    this._level = resolved;
+    return this;
+  },
 
-        if (this._formatter != null) {
-            var formatted = this._formatter.apply(this, args.slice());
-            if (formatted !== undefined) {
-                formatted = formatted instanceof Array ? formatted : [formatted];
-                formatted.unshift(levelObj);
-                args = formatted;
-            }
-        }
+  /**
+   * Determines whether a severity meets the logger's current threshold.
+   * This checks severity only; it does not evaluate filters, formatting, handlers or payloads, and does not guarantee dispatch.
+   *
+   * @param {*} level Candidate severity.
+   * @returns {boolean} `true` if a valid, non-`OFF` severity meets an enabled threshold; otherwise `false`.
+   * @example
+   * const logger = new Logger({ level: Level.WARN });
+   * logger.isEnabled(Level.ERROR);   // => true
+   * logger.isEnabled(Level.DEBUG);   // => false
+   * logger.isEnabled("unknown");     // => false
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerisenabledlevel
+   */
+  isEnabled: function (level) {
+    const minimum = resolveLevelInput(this._level);
+    if (minimum === undefined || minimum === 0) return false;
+    const value = resolveLevelInput(level);
+    return value !== undefined && value !== 0 && value >= minimum;
+  },
 
-        for (var i = 0; i < this._handlers.length; i++) {
-            this._handlers[i].apply(this, args.slice());
-        }
-        return this._handlers.length > 0;
-    },
-    /**
-     * Logs a message with the <code>Level.TRACE</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.TRACE, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @example
-     * trace("data");
-     * @since 1.0.0
-     */
-    trace: function (msg) {
-        return this.log.apply(this, [Level.TRACE].concat(Array.prototype.slice.call(arguments)));
-    },
-    /**
-     * Logs a message with the <code>Level.DEBUG</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.DEBUG, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    debug: function (msg) {
-        return this.log.apply(this, [Level.DEBUG].concat(Array.prototype.slice.call(arguments)));
-    },
-    /**
-     * Logs a message with the <code>Level.INFO</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.INFO, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    info: function (msg) {
-        return this.log.apply(this, [Level.INFO].concat(Array.prototype.slice.call(arguments)));
-    },
-    /**
-     * Logs a message with the <code>Level.WARN</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.WARN, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    warn: function (msg) {
-        return this.log.apply(this, [Level.WARN].concat(Array.prototype.slice.call(arguments)));
-    },
-    /**
-     * Logs a message with the <code>Level.ERROR</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.ERROR, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    error: function (msg) {
-        return this.log.apply(this, [Level.ERROR].concat(Array.prototype.slice.call(arguments)));
-    },
-    /**
-     * Logs a message with the <code>Level.FATAL</code> level and the message parameters.
-     * If the message meets the minimum log level and filter requirements, it will be forwarded to the handlers. 
-     * Additionally, if a formatter is set, the message will be formatted before being passed to the handlers.
-     * This is same as calling <code>log(Level.FATAL, msg)</code>
-     * @param {...*} msg The message parameters.
-     * @returns {boolean} <code>true</code> if the message is logged, <code>false</code> otherwise.
-     * @since 1.0.0
-     */
-    fatal: function (msg) {
-        return this.log.apply(this, [Level.FATAL].concat(Array.prototype.slice.call(arguments)));
+  /**
+   * Returns a snapshot of the registered filters in order.
+   * Changing the returned array does not change registrations; callback functions remain shared.
+   *
+   * @returns {LogFilter[]} A new mutable array containing the registered filter functions.
+   * @example
+   * const filter = request => request.message !== "skip";
+   * const logger = new Logger({ filters: [filter] });
+   * const filters = logger.getAllFilters();
+   * filters[0] === filter;           // => true
+   * filters.length = 0;
+   * logger.getAllFilters().length;   // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetallfilters
+   */
+  getAllFilters: function () {
+    return this._filters.slice();
+  },
+
+  /**
+   * Adds a synchronous filter after the existing registrations.
+   * Duplicate registrations are allowed. The callback receives one request with the logger as `this`.
+   * Changes affect subsequent calls; callbacks already captured by an active call remain in that call.
+   *
+   * @param {Function} filter Predicate receiving one request.
+   * @returns {this} The same logger instance, for chaining.
+   * @throws {TypeError} The supplied filter is not a function.
+   * @example
+   * const logger = new Logger();
+   * logger.addFilter(() => true).getAllFilters().length;   // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggeraddfilterfilter
+   */
+  addFilter: function (filter) {
+    const next = this._filters.slice();
+    next.push(expectFunction(filter, 'filter'));
+    this._filters = next;
+    return this;
+  },
+
+  /**
+   * Removes the first registration matching the supplied filter.
+   * An absent registration is a no-op. Changes affect subsequent calls.
+   *
+   * @param {*} [filter] Remove the first identical registration; an absent callback is a no-op.
+   * @returns {this} The same logger instance, for chaining.
+   * @example
+   * const filter = () => true;
+   * const logger = new Logger({ filters: [filter, filter] });
+   * logger.removeFilter(filter);
+   * logger.getAllFilters().length;   // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerremovefilterfilter
+   */
+  removeFilter: function (filter) {
+    const index = this._filters.indexOf(filter);
+    if (index >= 0) {
+      const copy = this._filters.slice();
+      copy.splice(index, 1);
+      this._filters = copy;
     }
+    return this;
+  },
+
+  /**
+   * Removes all filter registrations for subsequent calls.
+   * Callbacks already captured by an active call remain in that call.
+   *
+   * @returns {this} The same logger instance, for chaining.
+   * @example
+   * const logger = new Logger({ filters: [() => true] });
+   * logger.clearFilters().getAllFilters().length;  // => 0
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerclearfilters
+   */
+  clearFilters: function () {
+    this._filters = [];
+    return this;
+  },
+
+  /**
+   * Returns a snapshot of the registered handlers in order.
+   * Changing the returned array does not change registrations; callback functions remain shared.
+   *
+   * @returns {LogHandler[]} A new mutable array containing the registered handler functions.
+   * @example
+   * const handler = () => {};
+   * const logger = new Logger({ handlers: [handler] });
+   * const handlers = logger.getAllHandlers();
+   * handlers[0] === handler;         // => true
+   * handlers.length = 0;
+   * logger.getAllHandlers().length;  // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetallhandlers
+   */
+  getAllHandlers: function () {
+    return this._handlers.slice();
+  },
+
+  /**
+   * Adds a synchronous handler after the existing registrations.
+   * Duplicate registrations are allowed. The callback receives one request with the logger as `this`.
+   * Changes affect subsequent calls; callbacks already captured by an active call remain in that call.
+   *
+   * @param {Function} handler Callback receiving one request.
+   * @returns {this} The same logger instance, for chaining.
+   * @throws {TypeError} The supplied handler is not a function.
+   * @example
+   * const logger = new Logger();
+   * logger.addHandler(() => {}).getAllHandlers().length;   // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggeraddhandlerhandler
+   */
+  addHandler: function (handler) {
+    const next = this._handlers.slice();
+    next.push(expectFunction(handler, 'handler'));
+    this._handlers = next;
+    return this;
+  },
+
+  /**
+   * Removes the first registration matching the supplied handler.
+   * An absent registration is a no-op. Changes affect subsequent calls.
+   *
+   * @param {*} [handler] Remove the first identical registration; an absent callback is a no-op.
+   * @returns {this} The same logger instance, for chaining.
+   * @example
+   * const handler = () => {};
+   * const logger = new Logger({ handlers: [handler, handler] });
+   * logger.removeHandler(handler);
+   * logger.getAllHandlers().length;  // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerremovehandlerhandler
+   */
+  removeHandler: function (handler) {
+    const index = this._handlers.indexOf(handler);
+    if (index >= 0) {
+      const copy = this._handlers.slice();
+      copy.splice(index, 1);
+      this._handlers = copy;
+    }
+    return this;
+  },
+
+  /**
+   * Removes all handler registrations for subsequent calls.
+   * Callbacks already captured by an active call remain in that call.
+   *
+   * @returns {this} The same logger instance, for chaining.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.clearHandlers().getAllHandlers().length;  // => 0
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerclearhandlers
+   */
+  clearHandlers: function () {
+    this._handlers = [];
+    return this;
+  },
+
+  /**
+   * Returns the current message formatter.
+   * When called by the logger, the formatter receives one request with the logger as `this` and returns a replacement message.
+   *
+   * @returns {Function | null} The current formatter, or `null` when none is configured.
+   * @example
+   * const formatter = request => "[app] " + request.message;
+   * const logger = new Logger({ formatter });
+   * logger.getFormatter() === formatter;   // => true
+   * new Logger().getFormatter();           // => null
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetformatter
+   */
+  getFormatter: function () {
+    return this._formatter;
+  },
+
+  /**
+   * Sets or removes the message formatter.
+   * Nullish input removes it. The synchronous callback receives one request with the logger as `this`; its result replaces only the message.
+   *
+   * @param {Function|null} [formatter] Request-to-message function; nullish removes it.
+   * @returns {this} The same logger instance, for chaining.
+   * @throws {TypeError} The formatter is neither a function nor nullish.
+   * @example
+   * const logger = new Logger();
+   * const formatter = request => "[app] " + request.message;
+   * logger.setFormatter(formatter).getFormatter() === formatter;   // => true
+   * logger.setFormatter(null).getFormatter();                      // => null
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggersetformatterformatter
+   */
+  setFormatter: function (formatter) {
+    this._formatter = formatter == null ? null : expectFunction(formatter, 'formatter');
+    return this;
+  },
+
+  /**
+   * Logs a message synchronously through the configured filters, formatter and handlers.
+   * Invalid or rejected per-message severities return `false`. Callbacks and the formatter are captured before dispatch.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {Level|number|string} level Candidate severity.
+   * @param {*} [message] Message, including function values as ordinary data.
+   * @param {...*} params Additional values retained in the request parameter array.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const memory = createMemoryHandler();
+   * const logger = new Logger({ handlers: [memory] });
+   * logger.log(Level.INFO, "ready", { attempt: 1 });   // => true
+   * memory.getRecords()[0].message;                    // => "ready"
+   * memory.getRecords()[0].params[0].attempt;          // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerloglevel-message-params
+   */
+  log: function (level, message, ...params) {
+    const minimum = resolveLevelInput(this._level);
+    if (minimum === undefined || minimum === 0) return false;
+    const value = resolveLevelInput(level);
+    if (value === undefined || value === 0 || value < minimum) return false;
+
+    // Copy-on-write registration keeps these snapshots stable without
+    // cloning callback arrays on the frequent logging path.
+    const filters = this._filters;
+    const handlers = this._handlers;
+    const formatter = this._formatter;
+    // An entirely empty pipeline has no observer. Do not allocate a record
+    // or sample the clock, but never skip configured filters/formatters.
+    if (filters.length === 0 && handlers.length === 0 && formatter === null) return false;
+    const requestLevel = materializeLevel(level, value);
+    const request = initializeRequest(
+      Object.create(LogRequest.prototype),
+      {
+        message,
+        params,
+        loggerName: this._name,
+        context: this._context
+      },
+      requestLevel
+    );
+    return dispatch(this, request, filters, handlers, formatter);
+  },
+
+  /**
+   * Logs a message synchronously, creating its payload only after the initial logging checks pass.
+   * The factory runs at most once, after severity and empty-pipeline checks but before filters. A configured filter or formatter can cause it to run even without handlers.
+   * It receives the logger as `this` and returns a plain object with its own `message` and an optional `params` array. Configuration and metadata are captured before it runs.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {Level|number|string} level Candidate severity.
+   * @param {Function} factory No arguments; called with the logger as `this`; must return a plain object with own `message` and optional params array.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} The factory is not a function (even when disabled), its result is invalid, or any callback returns a thenable.
+   * @throws {Error} Propagates factory and callback exceptions unchanged.
+   * @example
+   * const memory = createMemoryHandler();
+   * const logger = new Logger({ level: "warn", handlers: [memory] });
+   * let calls = 0;
+   * const factory = () => {
+   *   calls++;
+   *   return { message: "pricing", params: [{ total: 42 }] };
+   * };
+   * logger.logLazy("warn", factory);   // => true
+   * calls;                             // => 1
+   * memory.getRecords()[0].message;    // => "pricing"
+   * logger.logLazy("debug", factory);  // => false
+   * calls;                             // => 1
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerloglazylevel-factory
+   */
+  logLazy: function (level, factory) {
+    expectFunction(factory, 'factory');
+    const minimum = resolveLevelInput(this._level);
+    if (minimum === undefined || minimum === 0) return false;
+    const value = resolveLevelInput(level);
+    if (value === undefined || value === 0 || value < minimum) return false;
+    const filters = this._filters;
+    const handlers = this._handlers;
+    const formatter = this._formatter;
+    if (filters.length === 0 && handlers.length === 0 && formatter === null) return false;
+    const loggerName = this._name;
+    const context = this._context;
+    const requestLevel = materializeLevel(level, value);
+    const result = synchronous(Reflect.apply(factory, this, []), 'factory');
+    if (!isPlainObject(result) || !Object.prototype.hasOwnProperty.call(result, 'message')) {
+      throw new TypeError(
+        'factory must return a plain object with its own message property and optional params array.'
+      );
+    }
+    const message = result.message;
+    const inputParams = result.params;
+    if (inputParams !== undefined && !Array.isArray(inputParams))
+      throw new TypeError('factory params must be an array or undefined.');
+    const params = inputParams === undefined ? [] : inputParams;
+    const request = initializeRequest(
+      Object.create(LogRequest.prototype),
+      { message, params, loggerName, context },
+      requestLevel
+    );
+    return dispatch(this, request, filters, handlers, formatter);
+  },
+
+  /**
+   * Logs a message synchronously at `Level.TRACE` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.trace("example");       // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggertracemessage-params
+   */
+  trace: function (message, ...params) {
+    return this.log(Level.TRACE, message, ...params);
+  },
+  /**
+   * Logs a message synchronously at `Level.DEBUG` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.debug("example");       // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerdebugmessage-params
+   */
+  debug: function (message, ...params) {
+    return this.log(Level.DEBUG, message, ...params);
+  },
+  /**
+   * Logs a message synchronously at `Level.INFO` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.info("example");        // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerinfomessage-params
+   */
+  info: function (message, ...params) {
+    return this.log(Level.INFO, message, ...params);
+  },
+  /**
+   * Logs a message synchronously at `Level.WARN` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.warn("example");        // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerwarnmessage-params
+   */
+  warn: function (message, ...params) {
+    return this.log(Level.WARN, message, ...params);
+  },
+  /**
+   * Logs a message synchronously at `Level.ERROR` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.error("example");       // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggererrormessage-params
+   */
+  error: function (message, ...params) {
+    return this.log(Level.ERROR, message, ...params);
+  },
+  /**
+   * Logs a message synchronously at `Level.FATAL` severity.
+   * Uses the same filters, formatter and handlers as `log()`.
+   * Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch.
+   * `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+   * This method does not terminate the process.
+   *
+   * @param {*} [message] Message to log.
+   * @param {...*} params Additional request parameters.
+   * @returns {boolean} `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
+   * @throws {TypeError} A callback returns a promise or thenable.
+   * @throws {Error} Propagates callback exceptions unchanged and stops dispatch.
+   * @example
+   * const logger = new Logger({ handlers: [() => {}] });
+   * logger.fatal("example");       // => true
+   * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggerfatalmessage-params
+   */
+  fatal: function (message, ...params) {
+    return this.log(Level.FATAL, message, ...params);
+  }
 });
 
-var DEFAULT;
-
-Object.assign(Logger, {
-    /**
-     * The default Logger instance.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getDefault: function () {
-        if (DEFAULT == null) {
-            DEFAULT = new Logger({name: "default"});
-
-            DEFAULT.addHandler(function (level) {
-                var levelName = level.name != null ? level.name : null;
-                var logFn = CONSOLE_LOG_FUNCTIONS[levelName] || CONSOLE_LOG_FUNCTIONS.all;
-
-                if (logFn) {
-                    logFn.apply(this, Array.prototype.slice.call(arguments, 1));
-                }
-            });
-
-        }
-
-        return DEFAULT;
-    },
-    Level: Level,
-    /**
-     * Calls the <code>getName</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getName: function () {
-        return Logger.prototype.getName.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>setName</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    setName: function () {
-        return Logger.prototype.setName.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>getLevel</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getLevel: function () {
-        return Logger.prototype.getLevel.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>setLevel</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    setLevel: function () {
-        return Logger.prototype.setLevel.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>getAllFilters</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getAllFilters: function () {
-        return Logger.prototype.getAllFilters.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>addFilter</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    addFilter: function () {
-        return Logger.prototype.addFilter.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>removeFilter</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    removeFilter: function () {
-        return Logger.prototype.removeFilter.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>clearFilters</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    clearFilters: function () {
-        return Logger.prototype.clearFilters.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>getAllHandlers</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getAllHandlers: function () {
-        return Logger.prototype.getAllHandlers.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>addHandler</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    addHandler: function () {
-        return Logger.prototype.addHandler.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>removeHandler</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    removeHandler: function () {
-        return Logger.prototype.removeHandler.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>clearHandlers</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    clearHandlers: function () {
-        return Logger.prototype.clearHandlers.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>getFormatter</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    getFormatter: function () {
-        return Logger.prototype.getFormatter.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>setFormatter</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    setFormatter: function () {
-        return Logger.prototype.setFormatter.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>log</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    log: function () {
-        return Logger.prototype.log.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>trace</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    trace: function () {
-        return Logger.prototype.trace.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>debug</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    debug: function () {
-        return Logger.prototype.debug.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>info</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    info: function () {
-        return Logger.prototype.info.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>warn</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    warn: function () {
-        return Logger.prototype.warn.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>error</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    error: function () {
-        return Logger.prototype.error.apply(this.getDefault(), arguments);
-    },
-    /**
-     * Calls the <code>fatal</code> method on the default <code>Logger</code> instance 
-     * with the provided arguments and returns the result.
-     * @since 1.0.0
-     * @memberof Logger
-     * @static
-     */
-    fatal: function () {
-        return Logger.prototype.fatal.apply(this.getDefault(), arguments);
-    }
-});
-
-
+let defaultLogger;
 /**
- * @callback messageCallback
- * @param {Level} level The severity level of the message.
- * @param {...*} msg The message parameters.
+ * Returns the shared default logger, creating it on first access.
+ * It starts with one console handler. Clearing its handlers does not reinstall them.
+ *
+ * @returns {Logger} The same default logger instance on every call.
+ * @example
+ * Logger.getDefault() === Logger.getDefault();   // => true
+ * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#loggergetdefault
  */
+Logger.getDefault = function () {
+  if (!defaultLogger) defaultLogger = new Logger({ name: 'default', handlers: [consoleHandler] });
+  return defaultLogger;
+};
+Logger.Level = Level;
+
+// Delegates deliberately do not depend on their call-site receiver. This also
+// makes destructured static methods and package-root functions reliable.
+for (const name of Object.keys(Logger.prototype)) {
+  Logger[name] = function (...args) {
+    return Logger.prototype[name].apply(Logger.getDefault(), args);
+  };
+}
 
 module.exports = Logger;

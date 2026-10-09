@@ -1,0 +1,709 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>go-logs browser contract checks</title>
+<pre id="result" data-status="running">Running</pre>
+<script>
+  'use strict';
+  (async () => {
+    const results = [],
+      unexpected = [];
+    function recordError(event) {
+      unexpected.push(event.error);
+      event.preventDefault();
+    }
+    function recordRejection(event) {
+      unexpected.push(event.reason);
+      event.preventDefault();
+    }
+    function describeReason(reason) {
+      try {
+        return String(reason);
+      } catch (error) {
+        return '[unprintable failure reason]';
+      }
+    }
+    addEventListener('error', recordError);
+    addEventListener('unhandledrejection', recordRejection);
+    function assert(value, message) {
+      if (!value) throw Error(message || 'Assertion failed');
+    }
+    async function test(name, fn) {
+      try {
+        await fn();
+        results.push({ name, passed: true });
+      } catch (error) {
+        results.push({ name, passed: false, error: String(error.stack || error) });
+      }
+    }
+    function iframeApi(bundle, mode, scenario) {
+      return new Promise((resolve, reject) => {
+        const frame = document.createElement('iframe');
+        document.body.append(frame);
+        const win = frame.contentWindow;
+        // Uncaught errors and rejection events stay in their owning realm.
+        // Register before evaluating the bundle to include initialisation failures.
+        win.addEventListener('error', recordError);
+        win.addEventListener('unhandledrejection', recordRejection);
+        if (mode === 'commonjs') win.exports = (win.module = { exports: {} }).exports;
+        if (mode === 'exports-only') win.exports = {};
+        if (mode === 'amd') {
+          win.define = (dependencies, factory) => {
+            win.amdResult = factory();
+          };
+          win.define.amd = {};
+        }
+        let capabilityContract, capabilityState;
+        if (scenario) {
+          capabilityContract = win.eval('(' + window.__goLogsCapabilitySource + ')()');
+          capabilityState = capabilityContract.configure(win, scenario);
+        }
+        const script = win.document.createElement('script');
+        script.src = '/dist/' + bundle;
+        script.onerror = () => reject(Error('Could not load ' + bundle));
+        script.onload = () =>
+          resolve({
+            win,
+            frame,
+            capabilityContract,
+            capabilityState,
+            api:
+              mode === 'commonjs'
+                ? win.module.exports
+                : mode === 'exports-only'
+                  ? win.exports.Logs
+                  : mode === 'amd'
+                    ? win.amdResult
+                    : win.Logs
+          });
+        if (window.__goLogsSources) {
+          try {
+            win.eval(window.__goLogsSources[bundle]);
+            script.onload();
+          } catch (error) {
+            reject(error);
+          }
+        } else win.document.head.append(script);
+      });
+    }
+    function consumeExpectedError(reason) {
+      const index = unexpected.indexOf(reason);
+      assert(index >= 0, 'The original uncaught error was not recorded');
+      const diagnostic = describeReason(unexpected[index]);
+      assert(typeof diagnostic === 'string' && diagnostic.length > 0, 'Missing error diagnostic');
+      // Only this exact probe is expected. Preserve every other failure.
+      unexpected.splice(index, 1);
+    }
+    async function testWindowErrors(win, label) {
+      for (const [name, reason] of [
+        ['Error', Error('expected uncaught error probe')],
+        ['null prototype', Object.create(null)],
+        [
+          'throwing toString',
+          {
+            toString() {
+              throw Error('Error coercion failed');
+            }
+          }
+        ]
+      ]) {
+        await test(`${label} records uncaught ${name} errors`, async () => {
+          // Create the callback in the tested realm so the browser reports the
+          // native ErrorEvent to that window, including for iframe timers.
+          win.setTimeout(win.Function('reason', 'throw reason;'), 0, reason);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          consumeExpectedError(reason);
+        });
+      }
+      await test(`${label} error control preserves unrelated failures`, async () => {
+        const expected = Error('expected uncaught error probe');
+        const unrelated = Error('unrelated uncaught error probe');
+        win.setTimeout(win.Function('reason', 'throw reason;'), 0, expected);
+        win.setTimeout(win.Function('reason', 'throw reason;'), 0, unrelated);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        consumeExpectedError(expected);
+        assert(unexpected.includes(unrelated), 'The expected error hid an unrelated failure');
+        consumeExpectedError(unrelated);
+      });
+      await test(`${label} accepts caught errors`, async () => {
+        const reason = Error('caught error probe');
+        win.setTimeout(win.Function('reason', 'try { throw reason; } catch (error) {}'), 0, reason);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert(!unexpected.includes(reason), 'Caught error was reported as unhandled');
+      });
+    }
+    await testWindowErrors(window, 'parent');
+    for (const bundle of ['go-logs.js', 'go-logs.min.js']) {
+      const capabilityCases = window.eval('(' + window.__goLogsCapabilitySource + ')()').cases;
+      for (const scenario of capabilityCases) {
+        for (const mode of ['global', 'commonjs', 'amd', 'exports-only']) {
+          await test(`${bundle} ${mode} before-load ${scenario.name}`, async () => {
+            const loaded = await iframeApi(bundle, mode, scenario);
+            try {
+              loaded.capabilityContract.check(loaded.api, loaded.win, loaded.capabilityState);
+            } finally {
+              loaded.frame.remove();
+            }
+          });
+        }
+      }
+      for (const mode of ['global', 'commonjs', 'amd', 'exports-only']) {
+        await test(`${bundle} ${mode} loading`, async () => {
+          const { api } = await iframeApi(bundle, mode);
+          let record;
+          new api.Logger({
+            handlers: [
+              (r) => {
+                record = r;
+              }
+            ]
+          }).warn('browser', 42);
+          assert(record instanceof api.LogRequest);
+          assert(record.message === 'browser');
+          assert(record.params[0] === 42);
+        });
+      }
+      const { api, win } = await iframeApi(bundle, 'global');
+      await testWindowErrors(win, bundle + ' iframe');
+      await test(`${bundle} iframe rejection monitoring`, async () => {
+        // A native iframe Promise reports to its own window, not its parent.
+        // Remove only this expected sentinel; unrelated failures remain fatal.
+        const sentinel = `expected iframe rejection probe: ${bundle}`;
+        win.Promise.reject(sentinel);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const index = unexpected.indexOf(sentinel);
+        assert(index >= 0, 'The iframe rejection was not recorded');
+        unexpected.splice(index, 1);
+      });
+      for (const [name, reason] of [
+        ['null prototype', Object.create(null)],
+        [
+          'throwing toString',
+          {
+            toString() {
+              throw Error('Reason coercion failed');
+            }
+          }
+        ]
+      ]) {
+        await test(`${bundle} iframe records ${name} rejection reasons`, async () => {
+          win.Promise.reject(reason);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const index = unexpected.indexOf(reason);
+          assert(index >= 0, 'The original iframe rejection reason was not recorded');
+          const diagnostic = describeReason(unexpected[index]);
+          assert(typeof diagnostic === 'string' && diagnostic.length > 0, 'Missing rejection diagnostic');
+          unexpected.splice(index, 1);
+        });
+      }
+      await test(`${bundle} handled iframe rejection remains accepted`, async () => {
+        const sentinel = `handled iframe rejection probe: ${bundle}`;
+        win.Promise.reject(sentinel).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert(!unexpected.includes(sentinel), 'Handled rejection was reported as unhandled');
+      });
+      await test(`${bundle} detached facade`, () => {
+        let record;
+        api.Logger.clearHandlers().addHandler((r) => {
+          record = r;
+        });
+        const log = api.info;
+        assert(log('detached'));
+        assert(record.message === 'detached');
+      });
+      await test(`${bundle} lazy gating and one factory invocation`, () => {
+        const records = [];
+        let calls = 0;
+        const logger = new api.Logger({
+          level: 'warn',
+          handlers: [
+            (r) => {
+              records.push(r);
+            },
+            () => {}
+          ]
+        });
+        const factory = () => {
+          calls++;
+          return { message: 'lazy', params: [42] };
+        };
+        assert(logger.logLazy('debug', factory) === false);
+        assert(calls === 0);
+        assert(logger.logLazy('error', factory));
+        assert(calls === 1);
+        assert(records[0].params[0] === 42);
+      });
+      await test(`${bundle} context copies and metadata`, () => {
+        let record;
+        const nested = { id: 1 };
+        const logger = new api.Logger({
+          name: 'orders',
+          handlers: [
+            (r) => {
+              record = r;
+            }
+          ],
+          context: { app: 'shop' }
+        });
+        const child = logger.withContext({ requestId: 'REQ-1', nested });
+        logger.clearHandlers().setLevel('off');
+        assert(child.info('context'));
+        assert(record.context.app === 'shop' && record.context.requestId === 'REQ-1');
+        assert(record.context.nested === nested && Object.isFrozen(record.context));
+        assert(record.loggerName === 'orders');
+      });
+      await test(`${bundle} global and local formatting isolation`, () => {
+        const records = [];
+        const logger = new api.Logger({
+          context: { id: 42 },
+          formatter: (r) => 'global ' + r.message,
+          handlers: [
+            api.createHandler(
+              (r) => {
+                records.push(r);
+              },
+              { formatter: (r) => 'local ' + r.message }
+            ),
+            (r) => {
+              records.push(r);
+            }
+          ]
+        });
+        logger.info('entry');
+        assert(records[0].message === 'local global entry');
+        assert(records[1].message === 'global entry');
+        assert(
+          records[0] !== records[1] &&
+            records[0].params === records[1].params &&
+            records[0].context === records[1].context
+        );
+      });
+      await test(`${bundle} reentrant lazy configuration`, () => {
+        const messages = [];
+        const logger = new api.Logger({
+          handlers: [
+            (r) => {
+              messages.push('old:' + r.message);
+            }
+          ]
+        });
+        logger.logLazy('info', function () {
+          this.clearHandlers().addHandler((r) => {
+            messages.push('new:' + r.message);
+          });
+          this.info('inner');
+          return { message: 'outer' };
+        });
+        assert(messages.join(',') === 'new:inner,old:outer');
+      });
+      await test(`${bundle} readonly records remain extensible`, () => {
+        let record;
+        new api.Logger({
+          handlers: [
+            (r) => {
+              record = r;
+            }
+          ]
+        }).info('entry');
+        for (const key of ['message', 'level', 'params', 'timeStamp']) {
+          const d = Object.getOwnPropertyDescriptor(record, key);
+          assert(!d.writable && !d.configurable && d.enumerable);
+        }
+        assert(Object.isExtensible(record));
+        record.annotation = 42;
+        assert(record.annotation === 42);
+      });
+      await test(`${bundle} existing receiver fields become readonly`, () => {
+        const target = Object.create(api.LogRequest.prototype);
+        target.message = 'old';
+        api.LogRequest.call(target, { message: 'new', timeStamp: 42 });
+        const descriptor = Object.getOwnPropertyDescriptor(target, 'message');
+        assert(target.message === 'new' && !descriptor.writable && !descriptor.configurable);
+      });
+      await test(`${bundle} constructor option getter reads once`, () => {
+        let reads = 0;
+        const logger = new api.Logger({
+          get level() {
+            reads++;
+            return 'warn';
+          }
+        });
+        assert(reads === 1 && logger.getLevel() === api.Level.WARN);
+      });
+      await test(`${bundle} console accessor receiver`, () => {
+        const old = win.console;
+        let count = 0,
+          receiver;
+        const target = {
+          get warn() {
+            count++;
+            win.console = {};
+            return function () {
+              receiver = this;
+            };
+          }
+        };
+        win.console = target;
+        try {
+          api.consoleHandler(new api.LogRequest({ level: 'warn', message: 'entry', params: [] }));
+        } finally {
+          win.console = old;
+        }
+        assert(count === 1 && receiver === target);
+      });
+      for (const laterValue of ['undefined', 'null', 'throw']) {
+        await test(bundle + ' console capture ignores later global value ' + laterValue, () => {
+          const previous = Object.getOwnPropertyDescriptor(win, 'console');
+          let reads = 0,
+            outputs = 0,
+            later = 0;
+          const message = {},
+            parameter = {};
+          const target = {
+            info(actualMessage, actualParameter) {
+              assert(this === target && arguments.length === 2);
+              assert(actualMessage === message && actualParameter === parameter);
+              outputs++;
+            }
+          };
+          try {
+            Object.defineProperty(win, 'console', {
+              configurable: true,
+              get() {
+                if (++reads <= 2) return target;
+                if (laterValue === 'throw') throw Error('console read after capture');
+                return laterValue === 'null' ? null : undefined;
+              }
+            });
+            const logger = new api.Logger({
+              handlers: [
+                api.consoleHandler,
+                () => {
+                  later++;
+                }
+              ]
+            });
+            assert(logger.info(message, parameter) === true);
+            assert(outputs === 1 && later === 1);
+          } finally {
+            if (previous) Object.defineProperty(win, 'console', previous);
+            else delete win.console;
+          }
+        });
+      }
+
+      await test(`${bundle} timestamp and numeric levels across realms`, () => {
+        const request = new api.LogRequest({ level: '3.5e2', timeStamp: new Date(42) });
+        assert(request.level.value === 350 && request.timeStamp === 42);
+        assert(api.Level.get('300') === api.Level.INFO);
+        const logger = new api.Logger({ level: '500', handlers: [() => {}] });
+        assert(!logger.isEnabled('90') && logger.isEnabled('1000'));
+      });
+      await test(`${bundle} HTMLDDA payload and ordinary callback results retain identity`, () => {
+        const value = win.document.all;
+        assert(typeof value === 'undefined' && value !== undefined, 'Expected a native HTMLDDA value');
+        const memory = api.createMemoryHandler();
+        const logger = new api.Logger({ handlers: [memory, () => value] });
+        assert(logger.info(value, value));
+        const record = memory.getRecords()[0];
+        assert(record.message === value && record.params[0] === value);
+        logger.setFormatter(() => value);
+        assert(logger.info('replaced'));
+        assert(memory.getRecords()[1].message === value);
+        logger.setFormatter(null).addFilter(() => value);
+        assert(logger.info('falsy filter') === false);
+      });
+      for (const scope of ['logger', 'destination']) {
+        for (const role of scope === 'logger'
+          ? ['filter', 'formatter', 'handler', 'factory']
+          : ['filter', 'formatter', 'handler']) {
+          await test(`${bundle} ${scope} rejects and observes HTMLDDA thenable ${role} results`, async () => {
+            const value = win.document.all;
+            const previous = Object.getOwnPropertyDescriptor(value, 'then');
+            let reads = 0,
+              calls = 0;
+            const reason = Error('expected HTMLDDA thenable rejection');
+            Object.defineProperty(value, 'then', {
+              configurable: true,
+              get() {
+                reads++;
+                return function (resolve, reject) {
+                  assert(this === value, 'Thenable receiver changed');
+                  calls++;
+                  reject(reason);
+                };
+              }
+            });
+            try {
+              // Native Promise resolution independently establishes that this
+              // browser host value is an object with a callable then method.
+              let rejected;
+              await win.Promise.resolve(value).catch((error) => {
+                rejected = error;
+              });
+              assert(rejected === reason && reads === 1 && calls === 1);
+              reads = 0;
+              calls = 0;
+              const callback = () => value;
+              let logger;
+              if (scope === 'logger') {
+                const options = { handlers: [() => {}] };
+                if (role === 'handler') options.handlers = [callback];
+                else if (role === 'filter') options.filters = [callback];
+                else if (role === 'formatter') options.formatter = callback;
+                logger = new api.Logger(options);
+              } else {
+                const handler = role === 'handler' ? callback : () => {};
+                const options = role === 'handler' ? {} : { [role]: callback };
+                logger = new api.Logger({ handlers: [api.createHandler(handler, options)] });
+              }
+              let error;
+              try {
+                if (role === 'factory') logger.logLazy('info', callback);
+                else logger.info('thenable result');
+              } catch (caught) {
+                error = caught;
+              }
+              assert(error && error.name === 'TypeError' && /must be synchronous/.test(error.message));
+              assert(reads === 1 && calls === 0, 'Observation must preserve native microtask timing');
+              await win.Promise.resolve();
+              assert(reads === 1 && calls === 1, 'Thenable must be observed exactly once');
+            } finally {
+              if (previous) Object.defineProperty(value, 'then', previous);
+              else delete value.then;
+            }
+          });
+        }
+      }
+      await test(`${bundle} HTMLDDA then getter errors preserve identity`, () => {
+        const value = win.document.all;
+        const previous = Object.getOwnPropertyDescriptor(value, 'then');
+        const sentinel = Error('HTMLDDA then getter');
+        Object.defineProperty(value, 'then', {
+          configurable: true,
+          get() {
+            throw sentinel;
+          }
+        });
+        try {
+          let error;
+          try {
+            new api.Logger({ handlers: [() => value] }).info('getter');
+          } catch (caught) {
+            error = caught;
+          }
+          assert(error === sentinel);
+        } finally {
+          if (previous) Object.defineProperty(value, 'then', previous);
+          else delete value.then;
+        }
+      });
+      await test(`${bundle} callable HTMLDDA then methods are rejected`, async () => {
+        const method = win.document.all;
+        // HTMLAllCollection is callable despite its legacy typeof result.
+        assert(Reflect.apply(method, undefined, ['missing-go-logs-test-element']) === null);
+        let reads = 0;
+        const value = {
+          get then() {
+            reads++;
+            return method;
+          }
+        };
+        let error;
+        try {
+          new api.Logger({ handlers: [() => value] }).info('host then method');
+        } catch (caught) {
+          error = caught;
+        }
+        assert(error && error.name === 'TypeError' && /must be synchronous/.test(error.message));
+        assert(reads === 1);
+        await win.Promise.resolve();
+        assert(reads === 1);
+      });
+      await test(`${bundle} primitive callback results do not inspect prototype then properties`, () => {
+        const cases = [
+          [win.String, ['', 'text']],
+          [win.Number, [0, 42]],
+          [win.Boolean, [false, true]],
+          [win.Symbol, [win.Symbol('result')]]
+        ];
+        if (typeof win.BigInt === 'function') cases.push([win.BigInt, [win.BigInt(0), win.BigInt(1)]]);
+        const verify = (value) => {
+          const logger = new api.Logger({
+            formatter: () => value,
+            handlers: [
+              (request) => {
+                assert(request.message === value);
+                return value;
+              }
+            ]
+          });
+          assert(logger.info('primitive result'));
+          logger
+            .setFormatter(null)
+            .clearHandlers()
+            .addHandler(() => value)
+            .addFilter(() => value);
+          assert(logger.info('primitive predicate') === Boolean(value));
+        };
+        for (const [constructor, values] of cases) {
+          const prototype = constructor.prototype;
+          const previous = Object.getOwnPropertyDescriptor(prototype, 'then');
+          Object.defineProperty(prototype, 'then', {
+            configurable: true,
+            get() {
+              throw Error('Primitive then property must not be read');
+            }
+          });
+          try {
+            values.forEach(verify);
+          } finally {
+            if (previous) Object.defineProperty(prototype, 'then', previous);
+            else delete prototype.then;
+          }
+        }
+        verify(null);
+        verify(undefined);
+      });
+      await test(`${bundle} rejected promises are observed`, async () => {
+        let reads = 0,
+          invoked = 0;
+        const value = {
+          get then() {
+            reads++;
+            return function (resolve, reject) {
+              invoked++;
+              reject(Error('rejected thenable'));
+            };
+          }
+        };
+        const logger = new api.Logger({ handlers: [() => value] });
+        let threw = false;
+        try {
+          logger.info('entry');
+        } catch (error) {
+          threw = error.name === 'TypeError';
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert(threw && reads === 1 && invoked === 1);
+        const native = new api.Logger({ handlers: [() => Promise.reject(Error('rejected promise'))] });
+        try {
+          native.info('entry');
+        } catch (error) {
+          assert(error.name === 'TypeError');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      for (const capacity of [1, 3, 64, 1024]) {
+        await test(`${bundle} ring oracle capacity ${capacity}`, () => {
+          const history = api.createMemoryHandler({ capacity }),
+            expected = [];
+          for (let i = 0; i < capacity * 2 + 5; i++) {
+            const record = { message: i };
+            history(record);
+            expected.push(record);
+            if (expected.length > capacity) expected.shift();
+            const records = history.getRecords();
+            assert(records.length === expected.length);
+            for (let j = 0; j < records.length; j++) assert(records[j] === expected[j]);
+          }
+          const before = history.getRecords();
+          history.clear();
+          assert(history.getRecords().length === 0 && before.length === capacity);
+        });
+      }
+      // Keep both successful work and rejection-monitor failures observable in
+      // the actual worker realm. Inject probes before the owned worker fixture.
+      function workerResult(probe = '') {
+        return new Promise((resolve, reject) => {
+          const supplied = window.__goLogsSources;
+          const source = supplied
+            ? [supplied[bundle], '\n', probe, '\n', window.__goLogsWorkerSource]
+            : probe
+              ? [
+                  `importScripts(${JSON.stringify(new URL('/dist/' + bundle, location.href).href)});\n`,
+                  probe,
+                  `\nimportScripts(${JSON.stringify(new URL('/test/browser/worker.js', location.href).href)});`
+                ]
+              : null;
+          const objectURL = source ? URL.createObjectURL(new Blob(source, { type: 'application/javascript' })) : null;
+          const worker = new Worker(objectURL || '/test/browser/worker.js?bundle=' + encodeURIComponent(bundle));
+          worker.onmessage = (event) => {
+            worker.terminate();
+            if (objectURL) URL.revokeObjectURL(objectURL);
+            resolve(event.data);
+          };
+          worker.onerror = (event) => {
+            worker.terminate();
+            if (objectURL) URL.revokeObjectURL(objectURL);
+            reject(Error(event.message));
+          };
+        });
+      }
+      await test(`${bundle} worker runtime and contextual logging`, async () => {
+        const result = await workerResult();
+        assert(result.passed, result.error);
+      });
+      function expectWorkerRejection(result, expected) {
+        assert(result.passed === false, 'The worker reported success despite an unhandled rejection');
+        assert(Array.isArray(result.errors), 'The worker did not report individual rejection reasons');
+        assert(
+          result.errors.length === 1 && result.errors[0] === expected,
+          'Unexpected worker failures: ' + result.error
+        );
+      }
+      await test(`${bundle} worker rejects unhandled asynchronous failures`, async () => {
+        const result = await workerResult('Promise.reject(Error("expected worker rejection probe"));');
+        expectWorkerRejection(result, 'Error: expected worker rejection probe');
+      });
+      await test(`${bundle} worker rejection control rejects unrelated failures`, async () => {
+        const result = await workerResult(
+          'Promise.reject(Error("expected worker rejection probe")); Promise.reject(Error("unrelated worker failure"));'
+        );
+        assert(
+          Array.isArray(result.errors) &&
+            result.errors.length === 2 &&
+            result.errors.includes('Error: expected worker rejection probe') &&
+            result.errors.includes('Error: unrelated worker failure'),
+          'The worker regression reported unexpected failures: ' + result.error
+        );
+        let rejected = false;
+        try {
+          expectWorkerRejection(result, 'Error: expected worker rejection probe');
+        } catch (error) {
+          rejected = true;
+        }
+        assert(rejected, 'The expected worker failure hid an unrelated rejection');
+      });
+      for (const [name, expression] of [
+        ['null prototype', 'Object.create(null)'],
+        ['throwing toString', '{ toString() { throw Error("Reason coercion failed"); } }']
+      ]) {
+        await test(`${bundle} worker records ${name} rejection reasons`, async () => {
+          const result = await workerResult(`Promise.reject(${expression});`);
+          assert(result.passed === false, 'The worker lost the rejection');
+          assert(Array.isArray(result.errors) && result.errors.length === 1, 'The rejection was not recorded');
+          assert(typeof result.errors[0] === 'string' && result.errors[0].length > 0, 'Missing rejection diagnostic');
+        });
+      }
+      await test(`${bundle} worker accepts handled rejections`, async () => {
+        const result = await workerResult('Promise.reject(Error("handled worker probe")).catch(() => {});');
+        assert(result.passed, result.error);
+      });
+    }
+    // Promise rejection events are delivered after microtasks.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    results.push({
+      name: 'no unexpected unhandled errors or rejections',
+      passed: unexpected.length === 0,
+      errors: unexpected.map(describeReason)
+    });
+    const output = document.getElementById('result');
+    const passed = results.filter((result) => result.passed).length;
+    output.textContent = JSON.stringify({ total: results.length, passed, failed: results.length - passed, results });
+    output.dataset.status = passed === results.length ? 'passed' : 'failed';
+  })().catch((error) => {
+    const output = document.getElementById('result');
+    output.dataset.status = 'failed';
+    output.textContent = JSON.stringify({ error: String(error.stack || error) });
+  });
+</script>

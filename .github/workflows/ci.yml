@@ -1,0 +1,77 @@
+name: Verify library
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Regenerate documentation and reject drift
+        run: npm run docs && git diff --exit-code -- README.md docs/API.md
+      - name: Build and pack one release candidate
+        run: npm run pack:package -- --destination artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate
+          path: |
+            artifacts/*.tgz
+            artifacts/*.sha256
+          if-no-files-found: error
+
+  verify:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22.16.0, 24.x]
+        esm: [12.20.0, 14.13.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 8.0.0
+      - name: Locate the minimum CommonJS runtime
+        shell: bash
+        run: echo "GO_LOGS_NODE8=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.esm }}
+      - name: Locate the minimum native ESM runtime
+        shell: bash
+        run: echo "GO_LOGS_ESM_NODE=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate
+          path: artifacts
+      - name: Verify the shared archive without rebuilding
+        shell: bash
+        run: npm run verify -- --tarball artifacts/go-logs-2.0.0.tgz --node "$GO_LOGS_ESM_NODE"
+      - name: Verify the same archive in real Chrome
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x' && matrix.esm == '14.13.0'
+        shell: bash
+        run: BROWSER_PATH="$(command -v google-chrome)" npm run test:browser -- --tarball artifacts/go-logs-2.0.0.tgz

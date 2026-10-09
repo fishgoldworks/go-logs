@@ -1,3 +1,10 @@
+The go-logs code is MIT-licensed; see LICENSE.md.
+
+The browser bundles also include go-constant 1.1.0 by Michael Ko.
+go-constant remains LGPL-3.0-only, under its independent licence below.
+Source: https://github.com/koyote130708/go-constant
+Package: https://www.npmjs.com/package/go-constant/v/1.1.0
+
                    GNU LESSER GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 
