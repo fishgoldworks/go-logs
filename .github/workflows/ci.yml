@@ -18,14 +18,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 24.x
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Regenerate documentation and reject drift
         run: npm run docs && git diff --exit-code -- README.md docs/API.md
       - name: Build and pack one release candidate
         run: npm run pack:package -- --destination artifacts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-candidate
           path: |
@@ -64,14 +64,60 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-candidate
           path: artifacts
-      - name: Verify the shared archive without rebuilding
+      - name: Verify the shared archive and reproduce its bundles
         shell: bash
         run: npm run verify -- --tarball artifacts/go-logs-2.0.0.tgz --node "$GO_LOGS_ESM_NODE"
-      - name: Verify the same archive in real Chrome
+      - name: Install the browser engines
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x' && matrix.esm == '14.13.0'
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Verify the same archive in Chromium, Firefox and WebKit
         if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x' && matrix.esm == '14.13.0'
         shell: bash
-        run: BROWSER_PATH="$(command -v google-chrome)" npm run test:browser -- --tarball artifacts/go-logs-2.0.0.tgz
+        run: npm run test:browser -- --tarball artifacts/go-logs-2.0.0.tgz
+
+  typescript-compatibility:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        typescript: ['4.3.5', '4.7.2', '5.0.2', '5.8.3', '6.0.3', '7.0.2']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 8.0.0
+      - name: Locate the emitted CommonJS runtime
+        shell: bash
+        run: echo "GO_LOGS_NODE8=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/types-candidate
+      - name: Install the candidate and selected compiler
+        env:
+          TYPESCRIPT_VERSION: ${{ matrix.typescript }}
+        run: >-
+          node -e 'const path = require("node:path");
+          const { run, withTransferredCandidate } = require("./scripts/release-tools");
+          const temp = process.env.RUNNER_TEMP;
+          withTransferredCandidate(path.join(temp, "types-candidate"), ({ tarball }) =>
+          run("npm", ["install", "--prefix", path.join(temp, "types-consumer"), "--ignore-scripts",
+          "--no-package-lock", "--no-audit", "--no-fund", tarball,
+          "typescript@" + process.env.TYPESCRIPT_VERSION], { stdio: "inherit" }));'
+      - name: Check installed consumer contracts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/types-module-parent"
+          printf '%s\n' '{"type":"module"}' > "$RUNNER_TEMP/types-module-parent/package.json"
+          TMPDIR="$RUNNER_TEMP/types-module-parent" TMP="$RUNNER_TEMP/types-module-parent" TEMP="$RUNNER_TEMP/types-module-parent" node scripts/test-types.js --compiler "$RUNNER_TEMP/types-consumer/node_modules/typescript/bin/tsc" --package "$RUNNER_TEMP/types-consumer/node_modules/go-logs" --node "$GO_LOGS_NODE8"

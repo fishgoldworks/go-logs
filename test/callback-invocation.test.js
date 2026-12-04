@@ -1,4 +1,5 @@
 'use strict';
+
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,10 +12,11 @@ describe('source callback invocation', () => {
 for (const file of ['go-logs.js', 'go-logs.min.js']) {
   describe(file + ' callback invocation', () => {
     const environment = { console: {} };
+
     vm.runInNewContext(
       fs.readFileSync(path.join(require('./helpers/package-root'), 'dist', file), 'utf8'),
       environment
     );
-    contract(environment.Logs, environment, it);
+    contract(environment.goLogs, environment, it);
   });
 }

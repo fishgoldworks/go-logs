@@ -2,13 +2,13 @@
 
 // This consumer intentionally uses only syntax and built-ins available in Node 8.0.0.
 const assert = require('assert');
-const path = require('path');
 
 const publicNames = [
   'Logger',
-  'Level',
+  'defaultLogger',
+  'LogLevel',
   'LogRequest',
-  'isEnabled',
+  'isLevelEnabled',
   'log',
   'trace',
   'debug',
@@ -19,7 +19,9 @@ const publicNames = [
   'logLazy',
   'consoleHandler',
   'createHandler',
-  'createMemoryHandler'
+  'createMemoryHandler',
+  'createOutputHandler',
+  'createAsyncDelivery'
 ];
 
 function checkContext(api) {
@@ -27,6 +29,7 @@ function checkContext(api) {
   const hidden = Symbol('hidden');
   const reads = [];
   const source = Object.create(null);
+
   Object.defineProperty(source, '__proto__', { value: 'ordinary data', enumerable: true });
   Object.defineProperty(source, 'first', {
     enumerable: true,
@@ -35,6 +38,7 @@ function checkContext(api) {
       reads.push('first');
       delete source.removed;
       source.added = 'too late';
+
       return 'captured';
     }
   });
@@ -44,18 +48,22 @@ function checkContext(api) {
   const proxy = new Proxy(source, {
     ownKeys: function (target) {
       reads.push('keys');
+
       return Reflect.ownKeys(target);
     },
     getOwnPropertyDescriptor: function (target, key) {
       reads.push('descriptor:' + String(key));
+
       return Reflect.getOwnPropertyDescriptor(target, key);
     },
     get: function (target, key, receiver) {
       reads.push('get:' + String(key));
+
       return Reflect.get(target, key, receiver);
     }
   });
   const request = new api.LogRequest({ context: proxy });
+
   assert.strictEqual(Object.getPrototypeOf(request.context), Object.prototype);
   assert.strictEqual(request.context.__proto__, 'ordinary data');
   assert.strictEqual(request.context.first, 'captured');
@@ -81,6 +89,7 @@ function checkContext(api) {
   const frozen = Object.freeze({
     get id() {
       getterReads++;
+
       return getterReads;
     }
   });
@@ -89,6 +98,7 @@ function checkContext(api) {
   const child = parent.withContext({ id: 10, extra: true, [symbol]: 'child' }).addHandler(function (record) {
     records.push(record);
   });
+
   child.info('one');
   child.info('two');
   parent
@@ -116,18 +126,31 @@ function checkApi(api) {
   assert.deepStrictEqual(Object.keys(api).sort(), publicNames.slice().sort());
   assert.strictEqual(api.default, api);
   assert.strictEqual(Object.prototype.propertyIsEnumerable.call(api, 'default'), false);
-  assert.strictEqual(api.Logger.Level, api.Level);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(api, 'Level'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(api.Logger, 'Level'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(api.Logger, 'LogLevel'), false);
+  for (const retired of ['Level', 'Level.js', 'src/Level', 'src/Level.js']) {
+    assert.throws(
+      function () {
+        require.resolve('go-logs/' + retired);
+      },
+      function (error) {
+        return error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED';
+      }
+    );
+  }
 
-  const Level = api.Level;
-  assert.strictEqual(Level.get('warn'), Level.WARN);
-  assert.strictEqual(Level.get('400'), Level.WARN);
-  assert.strictEqual(Level.above('300'), Level.WARN);
-  assert.strictEqual(Level.below(Level.INFO), Level.DEBUG);
-  assert.strictEqual(Level('350').value, 350);
+  const LogLevel = api.LogLevel;
+
+  assert.strictEqual(LogLevel.get('warn'), LogLevel.WARN);
+  assert.strictEqual(LogLevel.get('400'), LogLevel.WARN);
+  assert.strictEqual(LogLevel.above('300'), LogLevel.WARN);
+  assert.strictEqual(LogLevel.below(LogLevel.INFO), LogLevel.DEBUG);
+  assert.strictEqual(LogLevel('350').value, 350);
   assert.throws(function () {
-    Level(Infinity);
+    LogLevel(Infinity);
   }, TypeError);
-  assert.strictEqual(Level.get('WARN'), undefined);
+  assert.strictEqual(LogLevel.get('WARN'), undefined);
 
   const order = [];
   const records = [];
@@ -140,12 +163,14 @@ function checkApi(api) {
       function (request) {
         assert.strictEqual(this, logger);
         order.push('filter:' + request.message.text);
+
         return true;
       }
     ],
     formatter: function (request) {
       assert.strictEqual(this, logger);
       order.push('format');
+
       return request.message.text.toUpperCase();
     },
     handlers: [
@@ -156,21 +181,23 @@ function checkApi(api) {
       }
     ]
   });
+
   assert.strictEqual(logger.info(message), false);
-  assert.strictEqual(logger.isEnabled('warn'), true);
+  assert.strictEqual(logger.isLevelEnabled('warn'), true);
   assert.strictEqual(logger.log('400', message, parameter, null), true);
   assert.deepStrictEqual(order, ['filter:message', 'format', 'handle']);
   assert.strictEqual(records[0].message, 'MESSAGE');
   assert.deepStrictEqual(records[0].params, [parameter, null]);
   assert.strictEqual(records[0].loggerName, 'consumer');
-  assert.strictEqual(records[0].level, Level.WARN);
-  assert.strictEqual(typeof records[0].timeStamp, 'number');
+  assert.strictEqual(records[0].level, LogLevel.WARN);
+  assert.strictEqual(typeof records[0].timestamp, 'number');
   assert.throws(function () {
     records[0].message = 'changed';
   }, TypeError);
 
   const reentrant = [];
   const nested = new api.Logger();
+
   nested
     .addHandler(function (request) {
       reentrant.push('first:' + request.message);
@@ -191,20 +218,25 @@ function checkApi(api) {
   let factories = 0;
   const memory = api.createMemoryHandler({ capacity: 2 });
   const lazy = new api.Logger({ level: 'warn', handlers: [memory] });
+
   function factory() {
     assert.strictEqual(this, lazy);
     factories++;
+
     return { message: 'lazy', params: [parameter] };
   }
+
   assert.strictEqual(lazy.logLazy('info', factory), false);
   assert.strictEqual(factories, 0);
   assert.strictEqual(lazy.logLazy('warn', factory), true);
   assert.strictEqual(factories, 1);
   const first = memory.getRecords()[0];
+
   assert.strictEqual(first.message, 'lazy');
   assert.strictEqual(first.params[0], parameter);
   lazy.warn('second');
   const snapshot = memory.getRecords();
+
   lazy.error('third');
   assert.deepStrictEqual(
     memory.getRecords().map(function (record) {
@@ -241,6 +273,7 @@ function checkApi(api) {
       }
     ]
   });
+
   fanout.info('low');
   fanout.warn('skip');
   fanout.error('accepted', parameter);
@@ -257,6 +290,7 @@ function checkApi(api) {
   const annotationSymbol = Symbol('annotation');
   let annotatedRecord,
     annotationReads = 0;
+
   new api.Logger({
     filters: [
       function (request) {
@@ -265,9 +299,11 @@ function checkApi(api) {
         Object.defineProperty(request, 'derived', {
           get: function () {
             annotationReads++;
+
             return this.message;
           }
         });
+
         return true;
       }
     ],
@@ -294,15 +330,18 @@ function checkApi(api) {
   assert.strictEqual(annotatedRecord.derived, 'local:global:event');
   assert.strictEqual(annotationReads, 1);
 
-  const singleton = api.Logger.getDefault();
+  const singleton = api.defaultLogger;
+
   singleton.clearHandlers().clearFilters().setFormatter(null).setLevel('all');
   const facade = [];
+
   singleton.addHandler(function (request) {
     facade.push(request);
   });
   const detached = api.info;
+
   assert.strictEqual(detached('facade'), true);
-  assert.strictEqual(api.isEnabled('info'), true);
+  assert.strictEqual(api.isLevelEnabled('info'), true);
   assert.strictEqual(facade[0].message, 'facade');
   singleton.clearHandlers();
 
@@ -312,6 +351,7 @@ function checkApi(api) {
   const thenable = {
     get then() {
       thenReads++;
+
       return function (resolve, reject) {
         assert.strictEqual(this, thenable);
         observed++;
@@ -326,29 +366,52 @@ function checkApi(api) {
       }
     ]
   });
+
   assert.throws(function () {
     asyncLogger.info('reject');
   }, /handler must be synchronous/);
   assert.strictEqual(thenReads, 1);
   assert.strictEqual(observed, 0);
-  return Promise.resolve().then(function () {
-    assert.strictEqual(thenReads, 1);
-    assert.strictEqual(observed, 1);
-  });
+
+  return require('../helpers/async-delivery-contract')
+    .run(api)
+    .then(function () {
+      assert.strictEqual(thenReads, 1);
+      assert.strictEqual(observed, 1);
+    });
 }
 
-function run(packageRoot) {
-  assert(path.isAbsolute(packageRoot), 'Pass the absolute installed package root.');
-  const api = require(packageRoot);
-  for (const name of ['Logger', 'Level', 'LogRequest', 'consoleHandler', 'createHandler', 'createMemoryHandler']) {
-    assert.strictEqual(require(path.join(packageRoot, 'src', name)), api[name]);
-    assert.strictEqual(require(path.join(packageRoot, 'src', name + '.js')), api[name]);
+function run() {
+  const api = require('go-logs');
+
+  assert.strictEqual(require('go-logs/index'), api);
+  assert.strictEqual(require('go-logs/index.js'), api);
+  for (const name of [
+    'Logger',
+    'LogLevel',
+    'LogRequest',
+    'consoleHandler',
+    'createHandler',
+    'createMemoryHandler',
+    'createOutputHandler',
+    'createAsyncDelivery'
+  ]) {
+    const specifier = 'go-logs/src/' + name;
+
+    assert.strictEqual(require(specifier), api[name]);
+    assert.strictEqual(require(specifier + '.js'), api[name]);
   }
-  const entries = [
-    packageRoot,
-    path.join(packageRoot, 'dist/go-logs.js'),
-    path.join(packageRoot, 'dist/go-logs.min.js')
-  ];
+
+  for (const name of ['go-logs', 'go-logs.min']) {
+    const specifier = 'go-logs/dist/' + name;
+
+    assert.strictEqual(require(specifier), require(specifier + '.js'));
+  }
+
+  require.resolve('go-logs/dist/go-logs.js.map');
+  require.resolve('go-logs/dist/go-logs.min.js.map');
+  const entries = ['go-logs', 'go-logs/dist/go-logs.js', 'go-logs/dist/go-logs.min.js'];
+
   return Promise.all(
     entries.map(function (entry) {
       return checkApi(require(entry));
@@ -366,7 +429,7 @@ if (require.main === module) {
   });
   Promise.resolve()
     .then(function () {
-      return run(process.argv[2]);
+      return run();
     })
     .catch(function (error) {
       console.error(error.stack);

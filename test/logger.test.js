@@ -4,7 +4,8 @@ var assert = require('node:assert/strict');
 var { describe: suite, it: test, beforeEach: setup } = require('node:test');
 
 var Logger = require('../src/Logger');
-var Level = Logger.Level;
+const defaultLogger = require('../src/defaultLogger');
+var LogLevel = require('../src/LogLevel');
 var LogRequest = require('../src/LogRequest');
 
 suite('Logger', function () {
@@ -32,15 +33,19 @@ suite('Logger', function () {
 
       var level = req.level;
 
-      if (level !== Level.ALL) {
+      if (level !== LogLevel.ALL) {
         var key = level.name || level.value;
+
         if (logs[key] == null) {
           logs[key] = [];
         }
+
         logs[key].push(args);
       }
     };
+
     handler.logs = logs;
+
     return handler;
   }
 
@@ -48,11 +53,13 @@ suite('Logger', function () {
 
   var filter1 = function (req) {
     assert(req instanceof LogRequest);
+
     return typeof req.message === 'string';
   };
 
   var filter2 = function (req) {
     assert(req instanceof LogRequest);
+
     return typeof req.params[0] === 'number';
   };
 
@@ -72,7 +79,7 @@ suite('Logger', function () {
     data1 = {
       arg: {
         name: 'logger1',
-        level: Level.ALL,
+        level: LogLevel.ALL,
         handlers: [newHandler()]
       }
     };
@@ -83,7 +90,7 @@ suite('Logger', function () {
     data2 = {
       arg: {
         name: 'logger2',
-        level: Level.DEBUG,
+        level: LogLevel.DEBUG,
         filters: [filter1],
         handlers: [newHandler()]
       }
@@ -95,7 +102,7 @@ suite('Logger', function () {
     data3 = {
       arg: {
         name: 'logger3',
-        level: Level.INFO,
+        level: LogLevel.INFO,
         filters: [filter1],
         handlers: [newHandler()],
         formatter: formatter
@@ -108,7 +115,7 @@ suite('Logger', function () {
     data4 = {
       arg: {
         name: 'logger4',
-        level: Level.WARN,
+        level: LogLevel.WARN,
         filters: [filter1, filter2],
         handlers: [newHandler(), newHandler()],
         formatter: formatter
@@ -123,7 +130,7 @@ suite('Logger', function () {
       data = data1;
 
       assert.equal(data.arg.name, 'logger1');
-      assert.equal(data.arg.level, Level.ALL);
+      assert.equal(data.arg.level, LogLevel.ALL);
       assert.equal(data.arg.handlers.length, 1);
       assert.equal(typeof data.arg.handlers[0], 'function');
       assert.equal(data.arg.filters, undefined);
@@ -136,7 +143,7 @@ suite('Logger', function () {
       data = data2;
 
       assert.equal(data.arg.name, 'logger2');
-      assert.equal(data.arg.level, Level.DEBUG);
+      assert.equal(data.arg.level, LogLevel.DEBUG);
       assert.equal(data.arg.handlers.length, 1);
       assert.equal(typeof data.arg.handlers[0], 'function');
       assert.equal(data.arg.filters.length, 1);
@@ -150,7 +157,7 @@ suite('Logger', function () {
       data = data3;
 
       assert.equal(data.arg.name, 'logger3');
-      assert.equal(data.arg.level, Level.INFO);
+      assert.equal(data.arg.level, LogLevel.INFO);
       assert.equal(data.arg.handlers.length, 1);
       assert.equal(typeof data.arg.handlers[0], 'function');
       assert.equal(data.arg.filters.length, 1);
@@ -164,7 +171,7 @@ suite('Logger', function () {
       data = data4;
 
       assert.equal(data.arg.name, 'logger4');
-      assert.equal(data.arg.level, Level.WARN);
+      assert.equal(data.arg.level, LogLevel.WARN);
       assert.equal(data.arg.handlers.length, 2);
       assert.equal(typeof data.arg.handlers[0], 'function');
       assert.equal(typeof data.arg.handlers[1], 'function');
@@ -180,7 +187,7 @@ suite('Logger', function () {
   suite('#constructor', function () {
     test('no aruments', function () {
       assert.equal(logger0.getName(), null);
-      assert.equal(logger0.getLevel(), Level.ALL);
+      assert.equal(logger0.getLevel(), LogLevel.ALL);
       assert.deepEqual(logger0.getAllFilters(), []);
       assert.deepEqual(logger0.getAllHandlers(), []);
     });
@@ -188,13 +195,13 @@ suite('Logger', function () {
     test('nullish aruments', function () {
       logger = new Logger(undefined);
       assert.equal(logger.getName(), null);
-      assert.equal(logger.getLevel(), Level.ALL);
+      assert.equal(logger.getLevel(), LogLevel.ALL);
       assert.deepEqual(logger.getAllFilters(), []);
       assert.deepEqual(logger.getAllHandlers(), []);
 
       logger = new Logger(null);
       assert.equal(logger.getName(), null);
-      assert.equal(logger.getLevel(), Level.ALL);
+      assert.equal(logger.getLevel(), LogLevel.ALL);
       assert.deepEqual(logger.getAllFilters(), []);
       assert.deepEqual(logger.getAllHandlers(), []);
     });
@@ -202,14 +209,14 @@ suite('Logger', function () {
     test('constructor options', function () {
       logger = new Logger({
         name: 'Foo',
-        level: Level.WARN,
+        level: LogLevel.WARN,
         filters: [filter1, filter2],
         handlers: [console.log, console.warn],
         formatter: formatter
       });
 
       assert.equal(logger.getName(), 'Foo');
-      assert.equal(logger.getLevel(), Level.WARN);
+      assert.equal(logger.getLevel(), LogLevel.WARN);
       assert.deepEqual(logger.getAllFilters(), [filter1, filter2]);
       assert.deepEqual(logger.getAllHandlers(), [console.log, console.warn]);
       assert.equal(logger.getFormatter(), formatter);
@@ -219,6 +226,7 @@ suite('Logger', function () {
       logger = data4.logger;
 
       var copy = new Logger(logger);
+
       assert.equal(copy.getName(), logger.getName());
       assert.equal(copy.getLevel(), logger.getLevel());
       assert.deepEqual(copy.getAllFilters(), logger.getAllFilters());
@@ -293,46 +301,46 @@ suite('Logger', function () {
 
   suite('#getLevel', function () {
     test('default', function () {
-      assert.equal(new Logger().getLevel(), Level.ALL);
+      assert.equal(new Logger().getLevel(), LogLevel.ALL);
     });
 
     test('set via constructor', function () {
-      assert.equal(new Logger({ level: Level.DEBUG }).getLevel(), Level.DEBUG);
+      assert.equal(new Logger({ level: LogLevel.DEBUG }).getLevel(), LogLevel.DEBUG);
     });
 
     test('set via copy constructor', function () {
-      assert.equal(new Logger(new Logger({ level: Level.DEBUG })).getLevel(), Level.DEBUG);
+      assert.equal(new Logger(new Logger({ level: LogLevel.DEBUG })).getLevel(), LogLevel.DEBUG);
     });
 
     test('set via setter', function () {
-      logger0.setLevel(Level.DEBUG);
-      assert.equal(logger0.getLevel(), Level.DEBUG);
+      logger0.setLevel(LogLevel.DEBUG);
+      assert.equal(logger0.getLevel(), LogLevel.DEBUG);
     });
   });
 
   suite('#setLevel', function () {
     test('using value', function () {
-      logger0.setLevel(Level.INFO.value);
-      assert.equal(logger0.getLevel(), Level.INFO);
+      logger0.setLevel(LogLevel.INFO.value);
+      assert.equal(logger0.getLevel(), LogLevel.INFO);
 
-      logger0.setLevel(Level.WARN.value);
-      assert.equal(logger0.getLevel(), Level.WARN);
+      logger0.setLevel(LogLevel.WARN.value);
+      assert.equal(logger0.getLevel(), LogLevel.WARN);
     });
 
     test('using name', function () {
-      logger0.setLevel(Level.INFO.name);
-      assert.equal(logger0.getLevel(), Level.INFO);
+      logger0.setLevel(LogLevel.INFO.name);
+      assert.equal(logger0.getLevel(), LogLevel.INFO);
 
-      logger0.setLevel(Level.WARN.name);
-      assert.equal(logger0.getLevel(), Level.WARN);
+      logger0.setLevel(LogLevel.WARN.name);
+      assert.equal(logger0.getLevel(), LogLevel.WARN);
     });
 
     test('using constant object', function () {
-      logger0.setLevel(Level.INFO);
-      assert.equal(logger0.getLevel(), Level.INFO);
+      logger0.setLevel(LogLevel.INFO);
+      assert.equal(logger0.getLevel(), LogLevel.INFO);
 
-      logger0.setLevel(Level.WARN);
-      assert.equal(logger0.getLevel(), Level.WARN);
+      logger0.setLevel(LogLevel.WARN);
+      assert.equal(logger0.getLevel(), LogLevel.WARN);
     });
 
     test('custom levels', function () {
@@ -611,13 +619,13 @@ suite('Logger', function () {
 
   suite('#log', function () {
     test('no handler', function () {
-      logger0.log(Level.ALL);
-      logger0.log(Level.TRACE);
-      logger0.log(Level.DEBUG);
-      logger0.log(Level.INFO);
-      logger0.log(Level.WARN);
-      logger0.log(Level.ERROR);
-      logger0.log(Level.FATAL);
+      logger0.log(LogLevel.ALL);
+      logger0.log(LogLevel.TRACE);
+      logger0.log(LogLevel.DEBUG);
+      logger0.log(LogLevel.INFO);
+      logger0.log(LogLevel.WARN);
+      logger0.log(LogLevel.ERROR);
+      logger0.log(LogLevel.FATAL);
     });
 
     test('1 handler only', function () {
@@ -627,24 +635,24 @@ suite('Logger', function () {
       var emptyLogs = newLogs();
 
       // not logged
-      logger.setLevel(Level.OFF);
+      logger.setLevel(LogLevel.OFF);
 
       assert.deepEqual(logs, emptyLogs);
-      logger.log(Level.ALL, '1');
+      logger.log(LogLevel.ALL, '1');
       assert.deepEqual(logs, emptyLogs);
 
       // not logged
-      logger.setLevel(Level.INFO);
+      logger.setLevel(LogLevel.INFO);
 
-      logger.log(Level.DEBUG, '1');
+      logger.log(LogLevel.DEBUG, '1');
       assert.deepEqual(logs, emptyLogs);
 
       // logged
-      logger.log(Level.INFO, '1');
+      logger.log(LogLevel.INFO, '1');
       assert.deepEqual(logs.info, [['1']]);
 
       // logged
-      logger.log(Level.INFO, '2', 1);
+      logger.log(LogLevel.INFO, '2', 1);
       assert.deepEqual(logs.all, [['1'], ['2', 1]]);
       assert.deepEqual(logs.trace, []);
       assert.deepEqual(logs.debug, []);
@@ -654,7 +662,7 @@ suite('Logger', function () {
       assert.deepEqual(logs.fatal, []);
 
       // logged
-      logger.log(Level.WARN, '3', 1, 2);
+      logger.log(LogLevel.WARN, '3', 1, 2);
       assert.deepEqual(logs.all, [['1'], ['2', 1], ['3', 1, 2]]);
       assert.deepEqual(logs.trace, []);
       assert.deepEqual(logs.debug, []);
@@ -668,25 +676,25 @@ suite('Logger', function () {
       logger = data1.logger;
       logs = data1.arg.handlers[0].logs;
 
-      logger.log(Level.DEBUG, ' Abc ');
+      logger.log(LogLevel.DEBUG, ' Abc ');
       assert.deepEqual(logs.debug, [[' Abc ']]);
 
-      logger.log(Level.DEBUG, 123);
+      logger.log(LogLevel.DEBUG, 123);
       assert.deepEqual(logs.debug, [[' Abc '], [123]]);
 
-      logger.log(Level.DEBUG, false);
+      logger.log(LogLevel.DEBUG, false);
       assert.deepEqual(logs.debug, [[' Abc '], [123], [false]]);
 
-      logger.log(Level.DEBUG, undefined);
+      logger.log(LogLevel.DEBUG, undefined);
       assert.deepEqual(logs.debug, [[' Abc '], [123], [false], [undefined]]);
 
-      logger.log(Level.DEBUG, null);
+      logger.log(LogLevel.DEBUG, null);
       assert.deepEqual(logs.debug, [[' Abc '], [123], [false], [undefined], [null]]);
 
-      logger.log(Level.DEBUG, { name: 'Foo' });
+      logger.log(LogLevel.DEBUG, { name: 'Foo' });
       assert.deepEqual(logs.debug, [[' Abc '], [123], [false], [undefined], [null], [{ name: 'Foo' }]]);
 
-      logger.log(Level.DEBUG, ['One', 'Two', 'Three']);
+      logger.log(LogLevel.DEBUG, ['One', 'Two', 'Three']);
       assert.deepEqual(logs.debug, [
         [' Abc '],
         [123],
@@ -697,7 +705,7 @@ suite('Logger', function () {
         [['One', 'Two', 'Three']]
       ]);
 
-      logger.log(Level.DEBUG, fn);
+      logger.log(LogLevel.DEBUG, fn);
       assert.deepEqual(logs.debug, [
         [' Abc '],
         [123],
@@ -715,31 +723,31 @@ suite('Logger', function () {
       logs = data1.arg.handlers[0].logs;
 
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL, '1');
+      logger.log(LogLevel.ALL, '1');
       assert.deepEqual(logs.all, [['1']]);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE, '2');
+      logger.log(LogLevel.TRACE, '2');
       assert.deepEqual(logs.trace, [['2']]);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG, '3');
+      logger.log(LogLevel.DEBUG, '3');
       assert.deepEqual(logs.debug, [['3']]);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, '4');
+      logger.log(LogLevel.INFO, '4');
       assert.deepEqual(logs.info, [['4']]);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, '5');
+      logger.log(LogLevel.WARN, '5');
       assert.deepEqual(logs.warn, [['5']]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, '6');
+      logger.log(LogLevel.ERROR, '6');
       assert.deepEqual(logs.error, [['6']]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, '7');
+      logger.log(LogLevel.FATAL, '7');
       assert.deepEqual(logs.fatal, [['7']]);
 
       assert.deepEqual(logs.all, [['1'], ['2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
@@ -756,31 +764,31 @@ suite('Logger', function () {
       logs = data1.arg.handlers[0].logs;
 
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL.value, '1');
+      logger.log(LogLevel.ALL.value, '1');
       assert.deepEqual(logs.all, [['1']]);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE.value, '2');
+      logger.log(LogLevel.TRACE.value, '2');
       assert.deepEqual(logs.trace, [['2']]);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG.value, '3');
+      logger.log(LogLevel.DEBUG.value, '3');
       assert.deepEqual(logs.debug, [['3']]);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO.value, '4');
+      logger.log(LogLevel.INFO.value, '4');
       assert.deepEqual(logs.info, [['4']]);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN.value, '5');
+      logger.log(LogLevel.WARN.value, '5');
       assert.deepEqual(logs.warn, [['5']]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR.value, '6');
+      logger.log(LogLevel.ERROR.value, '6');
       assert.deepEqual(logs.error, [['6']]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL.value, '7');
+      logger.log(LogLevel.FATAL.value, '7');
       assert.deepEqual(logs.fatal, [['7']]);
 
       assert.deepEqual(logs.all, [['1'], ['2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
@@ -797,31 +805,31 @@ suite('Logger', function () {
       logs = data1.arg.handlers[0].logs;
 
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL.name, '1');
+      logger.log(LogLevel.ALL.name, '1');
       assert.deepEqual(logs.all, [['1']]);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE.name, '2');
+      logger.log(LogLevel.TRACE.name, '2');
       assert.deepEqual(logs.trace, [['2']]);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG.name, '3');
+      logger.log(LogLevel.DEBUG.name, '3');
       assert.deepEqual(logs.debug, [['3']]);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO.name, '4');
+      logger.log(LogLevel.INFO.name, '4');
       assert.deepEqual(logs.info, [['4']]);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN.name, '5');
+      logger.log(LogLevel.WARN.name, '5');
       assert.deepEqual(logs.warn, [['5']]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR.name, '6');
+      logger.log(LogLevel.ERROR.name, '6');
       assert.deepEqual(logs.error, [['6']]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL.name, '7');
+      logger.log(LogLevel.FATAL.name, '7');
       assert.deepEqual(logs.fatal, [['7']]);
 
       assert.deepEqual(logs.all, [['1'], ['2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
@@ -886,31 +894,31 @@ suite('Logger', function () {
 
       // different levels
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL, '1');
+      logger.log(LogLevel.ALL, '1');
       assert.deepEqual(logs.all, []);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE, '2');
+      logger.log(LogLevel.TRACE, '2');
       assert.deepEqual(logs.trace, []);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG, '3');
+      logger.log(LogLevel.DEBUG, '3');
       assert.deepEqual(logs.debug, [['3']]);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, '4');
+      logger.log(LogLevel.INFO, '4');
       assert.deepEqual(logs.info, [['4']]);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, '5');
+      logger.log(LogLevel.WARN, '5');
       assert.deepEqual(logs.warn, [['5']]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, '6');
+      logger.log(LogLevel.ERROR, '6');
       assert.deepEqual(logs.error, [['6']]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, '7');
+      logger.log(LogLevel.FATAL, '7');
       assert.deepEqual(logs.fatal, [['7']]);
 
       assert.deepEqual(logs.all, [['3'], ['4'], ['5'], ['6'], ['7']]);
@@ -922,28 +930,28 @@ suite('Logger', function () {
       assert.deepEqual(logs.fatal, [['7']]);
 
       // different types of messages
-      logger.log(Level.DEBUG, ' Abc ');
+      logger.log(LogLevel.DEBUG, ' Abc ');
       assert.deepEqual(logs.debug, [['3'], [' Abc ']]);
 
-      logger.log(Level.DEBUG, 'One', 'Two', 'Three');
+      logger.log(LogLevel.DEBUG, 'One', 'Two', 'Three');
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, 123);
+      logger.log(LogLevel.DEBUG, 123);
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, false);
+      logger.log(LogLevel.DEBUG, false);
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, undefined);
+      logger.log(LogLevel.DEBUG, undefined);
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, null);
+      logger.log(LogLevel.DEBUG, null);
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, { name: 'Foo' });
+      logger.log(LogLevel.DEBUG, { name: 'Foo' });
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
 
-      logger.log(Level.DEBUG, filter1);
+      logger.log(LogLevel.DEBUG, filter1);
       assert.deepEqual(logs.debug, [['3'], [' Abc '], ['One', 'Two', 'Three']]);
     });
 
@@ -952,41 +960,41 @@ suite('Logger', function () {
       logs = data3.arg.handlers[0].logs;
 
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL, '1');
+      logger.log(LogLevel.ALL, '1');
       assert.deepEqual(logs.all, []);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE, '2');
+      logger.log(LogLevel.TRACE, '2');
       assert.deepEqual(logs.trace, []);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG, '3');
+      logger.log(LogLevel.DEBUG, '3');
       assert.deepEqual(logs.debug, []);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, 4);
+      logger.log(LogLevel.INFO, 4);
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, '4');
+      logger.log(LogLevel.INFO, '4');
       assert.deepEqual(logs.info, [['!4']]);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, 5);
+      logger.log(LogLevel.WARN, 5);
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, '5');
+      logger.log(LogLevel.WARN, '5');
       assert.deepEqual(logs.warn, [['!5']]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, 6);
+      logger.log(LogLevel.ERROR, 6);
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, '6');
+      logger.log(LogLevel.ERROR, '6');
       assert.deepEqual(logs.error, [['!6']]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, 7);
+      logger.log(LogLevel.FATAL, 7);
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, '7');
+      logger.log(LogLevel.FATAL, '7');
       assert.deepEqual(logs.fatal, [['!7']]);
-      logger.log(Level.FATAL, 'f', 8);
+      logger.log(LogLevel.FATAL, 'f', 8);
       assert.deepEqual(logs.fatal, [['!7'], ['!f8', 8]]);
 
       assert.deepEqual(logs.all, [['!4'], ['!5'], ['!6'], ['!7'], ['!f8', 8]]);
@@ -1004,53 +1012,53 @@ suite('Logger', function () {
       logs2 = data4.arg.handlers[1].logs;
 
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL, 'Foo');
+      logger.log(LogLevel.ALL, 'Foo');
       assert.deepEqual(logs.all, []);
-      logger.log(Level.ALL, 'Foo', 1);
+      logger.log(LogLevel.ALL, 'Foo', 1);
       assert.deepEqual(logs.all, []);
 
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE, 'Foo');
+      logger.log(LogLevel.TRACE, 'Foo');
       assert.deepEqual(logs.trace, []);
-      logger.log(Level.TRACE, 'Foo', 2);
+      logger.log(LogLevel.TRACE, 'Foo', 2);
       assert.deepEqual(logs.trace, []);
 
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG, 'Foo');
+      logger.log(LogLevel.DEBUG, 'Foo');
       assert.deepEqual(logs.debug, []);
-      logger.log(Level.DEBUG, 'Foo', 3);
+      logger.log(LogLevel.DEBUG, 'Foo', 3);
       assert.deepEqual(logs.debug, []);
 
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, 'Foo');
+      logger.log(LogLevel.INFO, 'Foo');
       assert.deepEqual(logs.info, []);
-      logger.log(Level.INFO, 'Foo', 4);
+      logger.log(LogLevel.INFO, 'Foo', 4);
       assert.deepEqual(logs.info, []);
 
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, 'Foo');
+      logger.log(LogLevel.WARN, 'Foo');
       assert.deepEqual(logs.warn, []);
-      logger.log(Level.WARN, 'Foo', 5);
+      logger.log(LogLevel.WARN, 'Foo', 5);
       assert.deepEqual(logs.warn, [['!Foo5', 5]]);
 
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, 'Foo');
+      logger.log(LogLevel.ERROR, 'Foo');
       assert.deepEqual(logs.error, []);
-      logger.log(Level.ERROR, 'Foo', 6);
+      logger.log(LogLevel.ERROR, 'Foo', 6);
       assert.deepEqual(logs.error, [['!Foo6', 6]]);
 
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, 'Foo');
+      logger.log(LogLevel.FATAL, 'Foo');
       assert.deepEqual(logs.fatal, []);
-      logger.log(Level.FATAL, 'Foo', 7);
+      logger.log(LogLevel.FATAL, 'Foo', 7);
       assert.deepEqual(logs.fatal, [['!Foo7', 7]]);
-      logger.log(Level.FATAL, 'Bar', 8);
+      logger.log(LogLevel.FATAL, 'Bar', 8);
       assert.deepEqual(logs.fatal, [
         ['!Foo7', 7],
         ['!Bar8', 8]
       ]);
 
-      logger.log(Level.FATAL, 'Cde', true);
+      logger.log(LogLevel.FATAL, 'Cde', true);
       assert.deepEqual(logs.fatal, [
         ['!Foo7', 7],
         ['!Bar8', 8]
@@ -1077,7 +1085,7 @@ suite('Logger', function () {
   });
 
   function testLogs(logger, logs, level) {
-    level = Level.get(level);
+    level = LogLevel.get(level);
 
     // prechecks
     assert.deepEqual(logs.all, []);
@@ -1088,7 +1096,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.OFF);
+    logger.setLevel(LogLevel.OFF);
     logger[level.name]('1');
 
     assert.deepEqual(logs.all, []);
@@ -1099,7 +1107,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.above(level) || new Level(Level.FATAL.value + 1));
+    logger.setLevel(LogLevel.above(level) || new LogLevel(LogLevel.FATAL.value + 1));
     logger[level.name]('1');
 
     assert.deepEqual(logs.all, []);
@@ -1186,7 +1194,7 @@ suite('Logger', function () {
   }
 
   function testLogsWithFilter(logger, logs, level) {
-    level = Level.get(level);
+    level = LogLevel.get(level);
 
     // precheck
     assert.deepEqual(logs.all, []);
@@ -1197,7 +1205,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.OFF);
+    logger.setLevel(LogLevel.OFF);
     logger[level.name]('a');
 
     assert.deepEqual(logs.all, []);
@@ -1208,7 +1216,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.above(level) || new Level(Level.FATAL.value + 1));
+    logger.setLevel(LogLevel.above(level) || new LogLevel(LogLevel.FATAL.value + 1));
     logger[level.name]('a');
 
     assert.deepEqual(logs.all, []);
@@ -1265,7 +1273,7 @@ suite('Logger', function () {
   }
 
   function testLogsWithFilterFormatter(logger, logs, level) {
-    level = Level.get(level);
+    level = LogLevel.get(level);
 
     // precheck
     assert.deepEqual(logs.all, []);
@@ -1276,7 +1284,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.OFF);
+    logger.setLevel(LogLevel.OFF);
     logger[level.name]('a'); // not logged
 
     assert.deepEqual(logs.all, []);
@@ -1287,7 +1295,7 @@ suite('Logger', function () {
     assert.deepEqual(logs.error, []);
     assert.deepEqual(logs.fatal, []);
 
-    logger.setLevel(Level.above(level) || new Level(Level.FATAL.value + 1));
+    logger.setLevel(LogLevel.above(level) || new LogLevel(LogLevel.FATAL.value + 1));
     logger[level.name]('a'); // not logged
 
     assert.deepEqual(logs.all, []);
@@ -1344,7 +1352,7 @@ suite('Logger', function () {
   }
 
   function testLogsWithFiletersFormatter(logger, logs, logs2, level) {
-    level = Level.get(level);
+    level = LogLevel.get(level);
 
     // precheck
     assert.deepEqual(logs.all, []);
@@ -1357,7 +1365,7 @@ suite('Logger', function () {
     assert.deepEqual(logs, logs2);
 
     // not logged
-    logger.setLevel(Level.OFF);
+    logger.setLevel(LogLevel.OFF);
     logger[level.name]('a', 1);
 
     assert.deepEqual(logs.all, []);
@@ -1370,7 +1378,7 @@ suite('Logger', function () {
     assert.deepEqual(logs, logs2);
 
     // not logged
-    logger.setLevel(Level.above(level) || new Level(Level.FATAL.value + 1));
+    logger.setLevel(LogLevel.above(level) || new LogLevel(LogLevel.FATAL.value + 1));
     logger[level.name]('a', 1);
 
     assert.deepEqual(logs.all, []);
@@ -1448,19 +1456,24 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.TRACE);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.TRACE);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.TRACE);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.TRACE);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.TRACE);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.TRACE);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.TRACE);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.TRACE
+      );
     });
   });
 
@@ -1470,19 +1483,24 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.DEBUG);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.DEBUG);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.DEBUG);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.DEBUG);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.DEBUG);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.DEBUG);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.DEBUG);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.DEBUG
+      );
     });
   });
 
@@ -1492,19 +1510,24 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.INFO);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.INFO);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.INFO);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.INFO);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.INFO);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.INFO);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.INFO);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.INFO
+      );
     });
   });
 
@@ -1514,19 +1537,24 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.WARN);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.WARN);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.WARN);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.WARN);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.WARN);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.WARN);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.WARN);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.WARN
+      );
     });
   });
 
@@ -1536,19 +1564,24 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.ERROR);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.ERROR);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.ERROR);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.ERROR);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.ERROR);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.ERROR);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.ERROR);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.ERROR
+      );
     });
   });
 
@@ -1558,83 +1591,89 @@ suite('Logger', function () {
     });
 
     test('1 handler, no filter, no formatter', function () {
-      testLogs(data1.logger, data1.arg.handlers[0].logs, Level.FATAL);
+      testLogs(data1.logger, data1.arg.handlers[0].logs, LogLevel.FATAL);
     });
 
     test('1 handler, 1 filter, no formatter', function () {
-      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, Level.FATAL);
+      testLogsWithFilter(data2.logger, data2.arg.handlers[0].logs, LogLevel.FATAL);
     });
 
     test('1 handler, 1 filter, 1 formatter', function () {
-      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, Level.FATAL);
+      testLogsWithFilterFormatter(data3.logger, data3.arg.handlers[0].logs, LogLevel.FATAL);
     });
 
     test('2 handlers, 2 filters, 1 formatter', function () {
-      testLogsWithFiletersFormatter(data4.logger, data4.arg.handlers[0].logs, data4.arg.handlers[1].logs, Level.FATAL);
+      testLogsWithFiletersFormatter(
+        data4.logger,
+        data4.arg.handlers[0].logs,
+        data4.arg.handlers[1].logs,
+        LogLevel.FATAL
+      );
     });
   });
 
   suite('#default logger', function () {
     test('is a Logger instance', function () {
-      assert(Logger.getDefault() instanceof Logger);
+      assert(defaultLogger instanceof Logger);
     });
 
     test('is a singleton', function () {
-      assert(Logger.getDefault() === Logger.getDefault());
+      assert(defaultLogger === defaultLogger);
     });
 
-    test('static methods', function () {
-      logger = Logger.getDefault();
+    test('explicit default instance methods', function () {
+      logger = defaultLogger;
       const records = [];
-      Logger.clearHandlers().addHandler((request) => {
+
+      defaultLogger.clearHandlers().addHandler((request) => {
         records.push(request);
       });
 
-      Logger.setLevel(Level.ALL);
+      defaultLogger.setLevel(LogLevel.ALL);
 
-      assert.equal(Logger.log(Level.ALL, 'abc'), true);
-      assert.equal(Logger.log(Level.ALL.name, 'abc'), true);
-      assert.equal(Logger.log(Level.ALL.value, 'abc'), true);
-      assert.equal(Logger.log(Level.ALL.value + 1, 'abc'), true);
+      assert.equal(defaultLogger.log(LogLevel.ALL, 'abc'), true);
+      assert.equal(defaultLogger.log(LogLevel.ALL.name, 'abc'), true);
+      assert.equal(defaultLogger.log(LogLevel.ALL.value, 'abc'), true);
+      assert.equal(defaultLogger.log(LogLevel.ALL.value + 1, 'abc'), true);
 
-      assert.equal(Logger.trace('abc'), true);
-      assert.equal(Logger.debug('abc'), true);
-      assert.equal(Logger.info('abc'), true);
-      assert.equal(Logger.warn('abc'), true);
-      assert.equal(Logger.error('abc'), true);
-      assert.equal(Logger.fatal('abc'), true);
+      assert.equal(defaultLogger.trace('abc'), true);
+      assert.equal(defaultLogger.debug('abc'), true);
+      assert.equal(defaultLogger.info('abc'), true);
+      assert.equal(defaultLogger.warn('abc'), true);
+      assert.equal(defaultLogger.error('abc'), true);
+      assert.equal(defaultLogger.fatal('abc'), true);
       assert.equal(records.length, 10);
       assert(records.every((request) => request.message === 'abc'));
 
-      assert.equal(Logger.setName('foo'), logger);
-      assert.equal(Logger.getName(), logger.getName());
+      assert.equal(defaultLogger.setName('foo'), logger);
+      assert.equal(defaultLogger.getName(), logger.getName());
 
-      assert.equal(Logger.setLevel(Level.INFO), logger);
-      assert.equal(Logger.getLevel(), logger.getLevel());
+      assert.equal(defaultLogger.setLevel(LogLevel.INFO), logger);
+      assert.equal(defaultLogger.getLevel(), logger.getLevel());
 
-      assert.equal(Logger.addFilter(filter1), logger);
-      assert.equal(Logger.addFilter(filter2), logger);
-      assert.deepEqual(Logger.getAllFilters(), logger.getAllFilters());
+      assert.equal(defaultLogger.addFilter(filter1), logger);
+      assert.equal(defaultLogger.addFilter(filter2), logger);
+      assert.deepEqual(defaultLogger.getAllFilters(), logger.getAllFilters());
 
-      assert.equal(Logger.removeFilter(filter2), logger);
-      assert.deepEqual(Logger.getAllFilters(), logger.getAllFilters());
+      assert.equal(defaultLogger.removeFilter(filter2), logger);
+      assert.deepEqual(defaultLogger.getAllFilters(), logger.getAllFilters());
 
-      assert.equal(Logger.clearFilters(), logger);
-      assert.deepEqual(Logger.getAllFilters(), logger.getAllFilters());
+      assert.equal(defaultLogger.clearFilters(), logger);
+      assert.deepEqual(defaultLogger.getAllFilters(), logger.getAllFilters());
 
-      assert.deepEqual(Logger.getAllHandlers(), logger.getAllHandlers());
+      assert.deepEqual(defaultLogger.getAllHandlers(), logger.getAllHandlers());
 
-      assert.equal(Logger.addHandler(newHandler()), logger);
-      assert.deepEqual(Logger.getAllHandlers(), logger.getAllHandlers());
+      assert.equal(defaultLogger.addHandler(newHandler()), logger);
+      assert.deepEqual(defaultLogger.getAllHandlers(), logger.getAllHandlers());
 
-      assert.equal(Logger.removeHandler(Logger.getAllHandlers()[0]), logger);
-      assert.deepEqual(Logger.getAllHandlers(), logger.getAllHandlers());
+      assert.equal(defaultLogger.removeHandler(defaultLogger.getAllHandlers()[0]), logger);
+      assert.deepEqual(defaultLogger.getAllHandlers(), logger.getAllHandlers());
 
-      assert.equal(Logger.clearHandlers(), logger);
-      assert.deepEqual(Logger.getAllHandlers(), logger.getAllHandlers());
+      assert.equal(defaultLogger.clearHandlers(), logger);
+      assert.deepEqual(defaultLogger.getAllHandlers(), logger.getAllHandlers());
 
-      assert.equal(Logger.setFormatter(formatter), logger);
-      assert.equal(Logger.getFormatter(), logger.getFormatter());
+      assert.equal(defaultLogger.setFormatter(formatter), logger);
+      assert.equal(defaultLogger.getFormatter(), logger.getFormatter());
     });
   });
 });

@@ -1,16 +1,19 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const { describe, it, beforeEach } = require('node:test');
 const levels = ['off', 'all', 'trace', 'debug', 'info', 'warn', 'error', 'fatal'];
 const typeError = (error) => error && error.name === 'TypeError';
 const rangeError = (error) => error && error.name === 'RangeError';
 const plain = (value) => Object.assign({}, value);
+
 module.exports = function additionsContract(label, load) {
   describe(label, function () {
-    let api, Logger, Level, LogRequest;
+    let api, defaultLogger, Logger, LogLevel, LogRequest;
+
     beforeEach(() => {
       api = load();
-      ({ Logger, Level, LogRequest } = api);
+      ({ defaultLogger, Logger, LogLevel, LogRequest } = api);
     });
     it('exports the approved operations without clone or an unnecessary console factory', () => {
       for (const name of ['logLazy', 'consoleHandler', 'createHandler', 'createMemoryHandler'])
@@ -21,9 +24,9 @@ module.exports = function additionsContract(label, load) {
     });
     it('uses exactly the exported console handler for the default logger', () => {
       assert.equal(typeof api.consoleHandler, 'function');
-      assert.equal(Logger.getDefault().getAllHandlers()[0], api.consoleHandler);
+      assert.equal(defaultLogger.getAllHandlers()[0], api.consoleHandler);
       assert.equal(new Logger({ handlers: [api.consoleHandler] }).info('independent'), true);
-      assert.equal(Logger.getDefault().getAllHandlers().length, 1);
+      assert.equal(defaultLogger.getAllHandlers().length, 1);
     });
 
     describe('lazy logging', () => {
@@ -41,10 +44,12 @@ module.exports = function additionsContract(label, load) {
               ]
             });
             const expected =
-              minimum !== 'off' && severity !== 'off' && Level.get(severity).value >= Level.get(minimum).value;
+              minimum !== 'off' && severity !== 'off' && LogLevel.get(severity).value >= LogLevel.get(minimum).value;
+
             assert.equal(
               logger.logLazy(severity, () => {
                 calls++;
+
                 return { message: 'lazy', params: [42] };
               }),
               expected
@@ -52,11 +57,12 @@ module.exports = function additionsContract(label, load) {
             assert.equal(calls, expected ? 1 : 0);
             assert.equal(records.length, calls);
             if (expected) {
-              assert.equal(records[0].level, Level.get(severity));
+              assert.equal(records[0].level, LogLevel.get(severity));
               assert.deepEqual(Array.from(records[0].params), [42]);
             }
           });
         }
+
       for (const severity of [
         undefined,
         null,
@@ -74,9 +80,11 @@ module.exports = function additionsContract(label, load) {
       ]) {
         it(`does not evaluate a factory for invalid severity ${String(severity)}`, () => {
           let count = 0;
+
           assert.equal(
             new Logger({ handlers: [() => {}] }).logLazy(severity, () => {
               count++;
+
               return { message: 'bad' };
             }),
             false
@@ -84,17 +92,20 @@ module.exports = function additionsContract(label, load) {
           assert.equal(count, 0);
         });
       }
+
       for (const factory of [undefined, null, 42, {}, [], 'factory']) {
         it(`invalid factory ${String(factory)} is a programming error even when disabled`, () => {
           for (const level of ['off', 'info'])
             assert.throws(() => new Logger({ level }).logLazy('debug', factory), typeError);
         });
       }
+
       for (const result of [undefined, null, 42, [], 'message', {}, { params: [] }]) {
         it(`rejects invalid factory result ${String(result)}`, () => {
           assert.throws(() => new Logger({ handlers: [() => {}] }).logLazy('info', () => result), typeError);
         });
       }
+
       for (const params of [null, false, 'params', {}, 3]) {
         it(`rejects non-array params ${String(params)}`, () => {
           assert.throws(
@@ -103,6 +114,7 @@ module.exports = function additionsContract(label, load) {
           );
         });
       }
+
       for (const message of [
         undefined,
         null,
@@ -126,6 +138,7 @@ module.exports = function additionsContract(label, load) {
               }
             ]
           });
+
           assert.equal(
             logger.logLazy('info', () => ({ message })),
             true
@@ -134,6 +147,7 @@ module.exports = function additionsContract(label, load) {
           assert.deepEqual(Array.from(record.params), []);
         });
       }
+
       it('calls factory once with the logger receiver and no arguments before the normal pipeline', () => {
         const events = [],
           records = [];
@@ -142,11 +156,13 @@ module.exports = function additionsContract(label, load) {
           filters: [
             (r) => {
               events.push('filter');
+
               return r.message === 'before';
             }
           ],
           formatter: (r) => {
             events.push('formatter');
+
             return 'after';
           },
           handlers: [
@@ -160,11 +176,13 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.equal(
           logger.logLazy('warn', function () {
             assert.equal(this, logger);
             assert.equal(arguments.length, 0);
             events.push('factory');
+
             return { message: 'before', params };
           }),
           true
@@ -181,9 +199,11 @@ module.exports = function additionsContract(label, load) {
           formatter: () => assert.fail(),
           handlers: [() => assert.fail()]
         });
+
         assert.equal(
           logger.logLazy('info', () => {
             count++;
+
             return { message: 'rejected' };
           }),
           false
@@ -205,6 +225,7 @@ module.exports = function additionsContract(label, load) {
                   filters: [
                     () => {
                       events.push(stage);
+
                       return true;
                     }
                   ]
@@ -212,12 +233,15 @@ module.exports = function additionsContract(label, load) {
               : {
                   formatter: (r) => {
                     events.push(stage);
+
                     return r.message;
                   }
                 };
+
           assert.equal(
             new Logger(options).logLazy('info', () => {
               events.push('factory');
+
               return { message: 'x' };
             }),
             false
@@ -225,8 +249,10 @@ module.exports = function additionsContract(label, load) {
           assert.deepEqual(events, ['factory', stage]);
         });
       }
+
       it('propagates a factory exception unchanged', () => {
         const error = new Error('factory');
+
         assert.throws(
           () =>
             new Logger({ handlers: [() => assert.fail()] }).logLazy('info', () => {
@@ -237,6 +263,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('rejects async factories and observes their rejection', async () => {
         const logger = new Logger({ handlers: [() => assert.fail()] });
+
         assert.throws(
           () =>
             logger.logLazy('info', async () => {
@@ -257,6 +284,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('propagates a throwing then getter unchanged', () => {
         const error = new Error('then getter');
+
         assert.throws(
           () =>
             new Logger({ handlers: [() => {}] }).logLazy('info', () => ({
@@ -278,6 +306,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.logLazy('info', function () {
           this.clearHandlers()
             .addHandler((r) => {
@@ -286,6 +315,7 @@ module.exports = function additionsContract(label, load) {
             .setName('after')
             .setFormatter((r) => 'changed ' + r.message);
           this.info('nested');
+
           return { message: 'outer' };
         });
         assert.deepEqual(events, [
@@ -304,14 +334,17 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.logLazy('info', () => ({
           get message() {
             messages++;
             logger.clearHandlers();
+
             return 'outer';
           },
           get params() {
             parameters++;
+
             return [];
           }
         }));
@@ -321,7 +354,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('preserves custom instance identity and produces fresh custom numeric levels', () => {
         const records = [],
-          custom = Level(350, 'notice');
+          custom = LogLevel(350, 'notice');
         const logger = new Logger({
           handlers: [
             (r) => {
@@ -329,17 +362,20 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         for (const level of [custom, 350, 350]) logger.logLazy(level, () => ({ message: 'x' }));
         assert.equal(records[0].level, custom);
         assert.notEqual(records[1].level, records[2].level);
       });
-      for (const style of ['static', 'detached static', 'package', 'detached package']) {
+      for (const style of ['namespace', 'detached namespace', 'package', 'detached package']) {
         it(`supports ${style} lazy facade`, () => {
           const records = [];
-          Logger.clearHandlers().addHandler((r) => {
+
+          defaultLogger.clearHandlers().addHandler((r) => {
             records.push(r);
           });
-          const fn = style.includes('static') ? Logger.logLazy : api.logLazy;
+          const fn = style.includes('namespace') ? api.default.logLazy : api.logLazy;
+
           assert.equal(
             fn.call(style.includes('detached') ? null : api, 'info', () => ({ message: style })),
             true
@@ -347,9 +383,11 @@ module.exports = function additionsContract(label, load) {
           assert.equal(records[0].message, style);
         });
       }
+
       it('does not change ordinary function-valued messages', () => {
         let record;
         const message = () => assert.fail('must remain data');
+
         new Logger({
           handlers: [
             (r) => {
@@ -368,6 +406,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         for (let i = 0; i < 3; i++) logger.logLazy('info', () => ({ message: i }));
         assert.equal(new Set(records).size, 3);
         assert.equal(new Set(records.map((r) => r.params)).size, 3);
@@ -396,6 +435,7 @@ module.exports = function additionsContract(label, load) {
             expected: ['filter', 'format', 'handler 0', 'handler 1']
           }
         ];
+
         for (const scenario of scenarios) {
           for (const lazy of [false, true]) {
             const events = [],
@@ -404,17 +444,20 @@ module.exports = function additionsContract(label, load) {
               params = [payload];
             let calls = 0;
             const logger = new Logger({ name: 'operation', context: { id: 'OP1' }, level: scenario.minimum });
+
             if (scenario.filter !== undefined)
               logger.addFilter(function (request) {
                 assert.equal(this, logger);
                 assert.equal(request.message, 'entry');
                 events.push('filter');
+
                 return scenario.filter;
               });
             if (scenario.format)
               logger.setFormatter(function (request) {
                 assert.equal(this, logger);
                 events.push('format');
+
                 return 'formatted ' + request.message;
               });
             for (let i = 0; i < scenario.handlers; i++)
@@ -422,26 +465,30 @@ module.exports = function additionsContract(label, load) {
                 assert.equal(this, logger);
                 events.push('handler ' + i);
                 records.push(request);
+
                 return false; // A registered handler's return value does not veto later handlers.
               });
             const accepted = lazy
               ? logger.logLazy(scenario.severity, () => {
                   calls++;
+
                   return { message: 'entry', params };
                 })
               : logger.log(scenario.severity, 'entry', payload);
+
             assert.equal(accepted, scenario.expected.includes('handler 0'));
             assert.deepEqual(events, scenario.expected);
             assert.equal(calls, lazy && scenario.expected.length > 0 ? 1 : 0);
             for (const record of records) {
               assert.equal(record.message, 'formatted entry');
-              assert.equal(record.level, Level.INFO);
+              assert.equal(record.level, LogLevel.INFO);
               assert.equal(record.loggerName, 'operation');
               assert.equal(record.context.id, 'OP1');
               assert.equal(record.params[0], payload);
-              assert.equal(Number.isFinite(record.timeStamp), true);
+              assert.equal(Number.isFinite(record.timestamp), true);
               if (lazy) assert.equal(record.params, params);
             }
+
             if (records.length > 1) assert.equal(records[0], records[1]);
           }
         }
@@ -449,7 +496,7 @@ module.exports = function additionsContract(label, load) {
 
       it('validates a non-function factory before observing a candidate severity', () => {
         let reads = 0;
-        const severity = Object.create(Level.prototype, {
+        const severity = Object.create(LogLevel.prototype, {
           value: {
             get() {
               reads++;
@@ -457,13 +504,16 @@ module.exports = function additionsContract(label, load) {
             }
           }
         });
+
         for (const level of ['off', 'all']) {
           const logger = new Logger({ level, handlers: [() => assert.fail('must not dispatch')] });
+
           assert.throws(
             () => logger.logLazy(severity, null),
             (error) => typeError(error) && /factory must be a function/.test(error.message)
           );
         }
+
         assert.equal(reads, 0);
       });
 
@@ -473,11 +523,13 @@ module.exports = function additionsContract(label, load) {
           filters: [
             () => {
               events.push('filter');
+
               return true;
             }
           ],
           formatter: (request) => {
             events.push('format');
+
             return request.message;
           },
           handlers: [
@@ -491,6 +543,7 @@ module.exports = function additionsContract(label, load) {
             return assert.fail('invalid envelope must not read params');
           }
         };
+
         for (const result of [missingMessage, { message: 'invalid', params: null }]) {
           assert.throws(() => logger.logLazy('info', () => result), typeError);
           assert.deepEqual(events, []);
@@ -517,8 +570,10 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         for (const value of [new Entry(), Object.assign([], { message: 'nested' }), new Date(0)]) {
           const count = records.length;
+
           assert.throws(() => logger.logLazy('info', () => value), typeError);
           assert.equal(records.length, count);
           assert.equal(
@@ -542,7 +597,8 @@ module.exports = function additionsContract(label, load) {
           ]
         });
         const result = { message: 'entry' };
-        for (const key of ['level', 'timeStamp', 'loggerName', 'context']) {
+
+        for (const key of ['level', 'timestamp', 'loggerName', 'context']) {
           Object.defineProperty(result, key, {
             enumerable: true,
             get() {
@@ -550,14 +606,15 @@ module.exports = function additionsContract(label, load) {
             }
           });
         }
+
         assert.equal(
           logger.logLazy('warn', () => result),
           true
         );
-        assert.equal(record.level, Level.WARN);
+        assert.equal(record.level, LogLevel.WARN);
         assert.equal(record.loggerName, 'bound');
         assert.equal(record.context.id, 'OP1');
-        assert.equal(Number.isFinite(record.timeStamp), true);
+        assert.equal(Number.isFinite(record.timestamp), true);
       });
 
       it('keeps thenable-shaped messages and parameters as opaque data in both entry points', () => {
@@ -576,6 +633,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.log('info', payload, payload), true);
         assert.equal(
           logger.logLazy('info', () => ({ message: payload, params: [payload] })),
@@ -585,11 +643,13 @@ module.exports = function additionsContract(label, load) {
           assert.equal(record.message, payload);
           assert.equal(record.params[0], payload);
         }
+
         assert.equal(reads, 0);
       });
 
       it('preserves a supplied sparse frozen parameter array without iterating or reading its elements', () => {
         const params = new Array(3);
+
         Object.defineProperty(params, 1, {
           get() {
             return assert.fail('must not evaluate a parameter');
@@ -609,6 +669,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.equal(
           logger.logLazy('info', () => ({ message: 'entry', params })),
           true
@@ -635,6 +696,7 @@ module.exports = function additionsContract(label, load) {
             formatter: () => assert.fail('must not format'),
             handlers: [() => assert.fail('must not deliver')]
           });
+
           assert.throws(
             () => logger.logLazy('info', () => result),
             (error) => error === failure
@@ -648,11 +710,14 @@ module.exports = function additionsContract(label, load) {
         const oldHandler = (r) => {
           output.push(['old', r.message, r.loggerName, r.context.id]);
         };
+
         const newHandler = (r) => {
           output.push(['new', r.message, r.loggerName, r.context.id]);
         };
+
         const logger = new Logger({ name: 'outer', context: input, handlers: [oldHandler] });
         let factories = 0;
+
         assert.equal(
           logger.logLazy('info', function () {
             factories++;
@@ -661,18 +726,22 @@ module.exports = function additionsContract(label, load) {
               .addHandler(newHandler)
               .setFormatter((r) => 'new ' + r.message);
             this.info('nested eager');
+
             return {
               get message() {
                 logger.setName('getter');
                 logger.logLazy('info', function () {
                   factories++;
                   assert.equal(this, logger);
+
                   return { message: 'nested lazy' };
                 });
+
                 return 'outer entry';
               },
               get params() {
                 logger.clearHandlers().setLevel('off');
+
                 return [input];
               }
             };
@@ -692,22 +761,25 @@ module.exports = function additionsContract(label, load) {
       });
 
       it('supplies the default logger receiver and no arguments through detached lazy facades', () => {
-        const owner = Logger.getDefault(),
+        const owner = defaultLogger,
           records = [];
+
         owner.clearHandlers().addHandler((r) => {
           records.push(r);
         });
-        for (const invoke of [Logger.logLazy, api.logLazy, api.default.logLazy]) {
+        for (const invoke of [api.logLazy, api.default.logLazy]) {
           assert.equal(
             invoke('info', function () {
               assert.equal(this, owner);
               assert.equal(arguments.length, 0);
+
               return { message: 'facade' };
             }),
             true
           );
         }
-        assert.equal(records.length, 3);
+
+        assert.equal(records.length, 2);
       });
     });
 
@@ -725,6 +797,7 @@ module.exports = function additionsContract(label, load) {
         });
         const child = root.withContext({ component: 'payment', id: 42 });
         const nested = child.withContext({ id: 43 });
+
         root.info('root');
         child.info('child');
         nested.info('nested');
@@ -752,6 +825,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         context.tag = 'changed';
         logger.info('one');
         logger.info('two');
@@ -773,6 +847,7 @@ module.exports = function additionsContract(label, load) {
           context: {
             get id() {
               count++;
+
               return count;
             }
           },
@@ -782,6 +857,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.info('one');
         logger.info('two');
         assert.equal(count, 1);
@@ -803,6 +879,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.info('one');
         logger.info('two');
         assert.equal(count, 1);
@@ -811,8 +888,10 @@ module.exports = function additionsContract(label, load) {
       it('safely handles own __proto__, constructor and symbol keys', () => {
         const symbol = Symbol('key'),
           context = JSON.parse('{"__proto__":{"polluted":true},"constructor":"metadata"}');
+
         context[symbol] = 42;
         let record;
+
         new Logger({
           handlers: [
             (r) => {
@@ -831,6 +910,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('does not merge metadata into the event envelope', () => {
         let r;
+
         new Logger({
           handlers: [
             (x) => {
@@ -838,23 +918,25 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         })
-          .withContext({ level: 'metadata', message: 'not the message', timeStamp: 0 })
+          .withContext({ level: 'metadata', message: 'not the message', timestamp: 0 })
           .warn('real');
-        assert.equal(r.level, Level.WARN);
+        assert.equal(r.level, LogLevel.WARN);
         assert.equal(r.message, 'real');
         assert.equal(r.context.level, 'metadata');
-        assert.notEqual(r.timeStamp, 0);
+        assert.notEqual(r.timestamp, 0);
       });
       it('copies config independently but shares callback functions', () => {
         const records = [],
           handler = (r) => {
             records.push(r);
           };
+
         const root = new Logger({ name: 'original', level: 'warn', handlers: [handler] });
         const child = root.withContext({ id: 1 });
+
         root.setName('changed').setLevel('off').clearHandlers();
         assert.equal(child.getName(), 'original');
-        assert.equal(child.getLevel(), Level.WARN);
+        assert.equal(child.getLevel(), LogLevel.WARN);
         assert.equal(child.getAllHandlers()[0], handler);
         assert.equal(child.warn('child'), true);
         assert.equal(records[0].context.id, 1);
@@ -872,20 +954,22 @@ module.exports = function additionsContract(label, load) {
           ]
         }).withContext({ part: 'a' });
         const copy = new Logger(child);
+
         assert.equal(Logger(child), child);
         copy.info('copy');
         assert.deepEqual(plain(r.context), { id: 42, part: 'a' });
       });
-      it('exposes context binding through the detached static facade', () => {
+      it('exposes context binding through the explicit default instance', () => {
         const records = [];
-        Logger.clearHandlers().addHandler((r) => {
+
+        defaultLogger.clearHandlers().addHandler((r) => {
           records.push(r);
         });
-        const bind = Logger.withContext;
-        const child = bind({ id: 42 });
+        const child = defaultLogger.withContext({ id: 42 });
+
         child.info('x');
         assert.equal(records[0].context.id, 42);
-        assert.notEqual(child, Logger.getDefault());
+        assert.notEqual(child, defaultLogger);
       });
       it('captures a name before callbacks can rename the logger', () => {
         let r;
@@ -894,6 +978,7 @@ module.exports = function additionsContract(label, load) {
           filters: [
             () => {
               logger.setName('after');
+
               return true;
             }
           ],
@@ -903,18 +988,21 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.info('x');
         assert.equal(r.loggerName, 'before');
         assert.equal(logger.getName(), 'after');
       });
       it('preserves metadata through global formatting and direct record copies', () => {
         let before, after;
+
         new Logger({
           name: 'name',
           context: { id: 42 },
           filters: [
             (r) => {
               before = r;
+
               return true;
             }
           ],
@@ -933,6 +1021,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('keeps ordinary unbound record shape unchanged', () => {
         let r;
+
         new Logger({
           handlers: [
             (x) => {
@@ -940,12 +1029,13 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         }).info('x');
-        assert.deepEqual(Object.keys(r), ['message', 'level', 'params', 'timeStamp']);
+        assert.deepEqual(Object.keys(r), ['message', 'level', 'params', 'timestamp']);
         assert.equal(r.context, undefined);
         assert.equal(r.loggerName, undefined);
       });
       it('supports explicitly empty context and empty name', () => {
         let r;
+
         new Logger({
           name: '',
           context: {},
@@ -961,10 +1051,12 @@ module.exports = function additionsContract(label, load) {
       });
       it('omits nullish metadata and snapshots direct input metadata', () => {
         const none = new LogRequest({ context: null, loggerName: null });
+
         assert.equal(none.context, undefined);
         assert.equal(none.loggerName, undefined);
         const context = { id: 42 };
         const r = new LogRequest({ context, loggerName: 42 });
+
         context.id = 43;
         assert.equal(r.context.id, 42);
         assert.equal(r.loggerName, '42');
@@ -978,11 +1070,14 @@ module.exports = function additionsContract(label, load) {
             assert.throws(() => new LogRequest({ context }), typeError);
           });
       }
+
       it('supports null-prototype context and ignores nonenumerable input keys', () => {
         const context = Object.create(null);
+
         context.id = 42;
         Object.defineProperty(context, 'hidden', { value: 1 });
         let r;
+
         new Logger({
           handlers: [
             (x) => {
@@ -996,8 +1091,10 @@ module.exports = function additionsContract(label, load) {
       });
       it('makes optional metadata fields shallow readonly', () => {
         const r = new LogRequest({ context: { id: 1 }, loggerName: 'a' });
+
         for (const key of ['context', 'loggerName']) {
           const d = Object.getOwnPropertyDescriptor(r, key);
+
           assert.equal(d.writable, false);
           assert.equal(d.configurable, false);
           assert.equal(d.enumerable, true);
@@ -1020,12 +1117,18 @@ module.exports = function additionsContract(label, load) {
               { level: minimum }
             );
             const logger = new Logger({ handlers: [wrapped] });
+
             assert.equal(logger.log(severity, 'x'), true);
-            assert.equal(count, minimum !== 'off' && Level.get(severity).value >= Level.get(minimum).value ? 1 : 0);
+            assert.equal(
+              count,
+              minimum !== 'off' && LogLevel.get(severity).value >= LogLevel.get(minimum).value ? 1 : 0
+            );
           });
         }
+
       it('absent threshold passes custom negative levels unchanged', () => {
         let record;
+
         new Logger({
           level: -10,
           handlers: [
@@ -1049,15 +1152,18 @@ module.exports = function additionsContract(label, load) {
             filter: function (r) {
               assert.equal(this, logger);
               events.push('filter');
+
               return true;
             },
             formatter: function (r) {
               assert.equal(this, logger);
               events.push('formatter');
+
               return 'local';
             }
           }
         );
+
         logger = new Logger({ handlers: [wrapped] });
         logger.info('skip');
         assert.deepEqual(events, []);
@@ -1082,21 +1188,24 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.info('original', { id: 1 });
         assert.deepEqual(
           records.map((r) => r.message),
           ['local global original', 'global original']
         );
         assert.notEqual(records[0], records[1]);
-        for (const key of ['level', 'params', 'timeStamp', 'context', 'loggerName'])
+        for (const key of ['level', 'params', 'timestamp', 'context', 'loggerName'])
           assert.equal(records[0][key], records[1][key]);
       });
       it('identity formatting reuses the record', () => {
         let input, output;
+
         new Logger({
           filters: [
             (r) => {
               input = r;
+
               return true;
             }
           ],
@@ -1114,6 +1223,7 @@ module.exports = function additionsContract(label, load) {
       it('treats a returned object as a message, not a replacement envelope', () => {
         const message = { message: 'data', params: [1] };
         let r;
+
         new Logger({
           handlers: [
             api.createHandler(
@@ -1129,10 +1239,12 @@ module.exports = function additionsContract(label, load) {
       });
       it('rejects a destination filter without running its formatter or underlying handler', () => {
         const wrapped = api.createHandler(() => assert.fail(), { filter: () => false, formatter: () => assert.fail() });
+
         assert.equal(new Logger({ handlers: [wrapped] }).info('x'), true);
       });
       it('global rejection prevents destination callbacks', () => {
         const wrapped = api.createHandler(() => assert.fail(), { filter: () => assert.fail() });
+
         assert.equal(new Logger({ filters: [() => false], handlers: [wrapped] }).info('x'), false);
       });
       it('cannot override the global logger threshold', () => {
@@ -1148,6 +1260,7 @@ module.exports = function additionsContract(label, load) {
             )
           ]
         });
+
         assert.equal(logger.debug('x'), false);
         assert.equal(count, 0);
       });
@@ -1156,9 +1269,11 @@ module.exports = function additionsContract(label, load) {
         const result = {
           get then() {
             reads++;
+
             return undefined;
           }
         };
+
         new Logger({ handlers: [api.createHandler(() => result)] }).info('x');
         assert.equal(reads, 1);
       });
@@ -1168,6 +1283,7 @@ module.exports = function additionsContract(label, load) {
         const handler = api.createHandler(() => {
           count++;
         }, options);
+
         options.level = 'off';
         options.filter = () => false;
         new Logger({ handlers: [handler] }).error('x');
@@ -1184,6 +1300,7 @@ module.exports = function additionsContract(label, load) {
           ),
           { formatter: (r) => r.message + ' outer' }
         );
+
         new Logger({ context: { id: 42 }, handlers: [wrapped] }).info('x');
         assert.equal(records.length, 1);
         assert.equal(records[0].message, 'x outer inner');
@@ -1195,9 +1312,12 @@ module.exports = function additionsContract(label, load) {
             throws = () => {
               throw error;
             };
+
           const options = {};
+
           if (stage !== 'handler') options[stage] = throws;
           const wrapped = api.createHandler(stage === 'handler' ? throws : () => assert.fail(), options);
+
           assert.throws(
             () => new Logger({ handlers: [wrapped, () => assert.fail()] }).info('x'),
             (e) => e === error
@@ -1207,13 +1327,17 @@ module.exports = function additionsContract(label, load) {
           const asyncFn = async () => {
             throw new Error(stage);
           };
+
           const options = {};
+
           if (stage !== 'handler') options[stage] = asyncFn;
           const wrapped = api.createHandler(stage === 'handler' ? asyncFn : () => assert.fail(), options);
+
           assert.throws(() => new Logger({ handlers: [wrapped] }).info('x'), typeError);
           await new Promise((r) => setImmediate(r));
         });
       }
+
       for (const invalid of [42, 'options', [], () => {}, new Date()])
         it(`rejects invalid options ${String(invalid)}`, () =>
           assert.throws(() => api.createHandler(() => {}, invalid), typeError));
@@ -1231,6 +1355,7 @@ module.exports = function additionsContract(label, load) {
           },
           { filter: null, formatter: null }
         );
+
         new Logger({ handlers: [wrapped, api.createHandler(() => {}, null)] }).info('x');
         assert.equal(records.length, 1);
       });
@@ -1250,12 +1375,15 @@ module.exports = function additionsContract(label, load) {
         });
         const scope = root.withContext({ id: 'JOB-42' });
         let calls = 0;
+
         for (const severity of ['debug', 'info', 'warn', 'error']) {
           scope.logLazy(severity, () => {
             calls++;
+
             return { message: severity, params: [42] };
           });
         }
+
         assert.equal(calls, 3);
         assert.deepEqual(
           Array.from(formatted.getRecords(), (r) => r.message),
@@ -1268,10 +1396,11 @@ module.exports = function additionsContract(label, load) {
         for (let i = 0; i < 2; i++) {
           const a = formatted.getRecords()[i],
             b = raw.getRecords()[i];
+
           assert.notEqual(a, b);
           assert.equal(a.context, b.context);
           assert.equal(a.params, b.params);
-          assert.equal(a.timeStamp, b.timeStamp);
+          assert.equal(a.timestamp, b.timestamp);
           assert.equal(a.loggerName, 'import');
         }
       });
@@ -1285,6 +1414,7 @@ module.exports = function additionsContract(label, load) {
           });
           this.info('nested');
         });
+
         logger = new Logger({
           handlers: [
             first,
@@ -1309,9 +1439,11 @@ module.exports = function additionsContract(label, load) {
         const child = parent.withContext({
           get id() {
             parent.setName('changed').clearHandlers();
+
             return 42;
           }
         });
+
         child.info('child');
         assert.equal(child.getName(), 'original');
         assert.equal(records[0].loggerName, 'original');
@@ -1320,6 +1452,7 @@ module.exports = function additionsContract(label, load) {
       });
       it('lazy logging is a separate entry point, not an invocation of a subclass log override', () => {
         const records = [];
+
         class Custom extends Logger {
           log() {
             throw new Error('custom log');
@@ -1332,6 +1465,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.throws(() => logger.info('ordinary'), /custom log/);
         assert.equal(
           logger.logLazy('info', () => ({ message: 'lazy' })),
@@ -1347,12 +1481,14 @@ module.exports = function additionsContract(label, load) {
         }
         const custom = new CustomLogger({ context: { id: 1 } });
         const bound = custom.withContext({ part: 'a' });
+
         assert.equal(bound instanceof Logger, true);
         assert.equal(bound instanceof CustomLogger, false);
         assert.equal(bound.extra, undefined);
       });
       it('explicit undefined context values override inherited metadata', () => {
         let record;
+
         new Logger({
           context: { id: 1, other: 2 },
           handlers: [
@@ -1379,6 +1515,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         new Logger(parent.withContext({ id: 1 })).info('x');
         assert.equal(record.context[key], 42);
         assert.equal(Object.getOwnPropertySymbols(record.context).length, 1);
@@ -1386,6 +1523,7 @@ module.exports = function additionsContract(label, load) {
       it('context errors propagate without modifying parent configuration', () => {
         const parent = new Logger({ level: 'warn' }),
           error = new Error('context');
+
         assert.throws(
           () =>
             parent.withContext({
@@ -1395,13 +1533,14 @@ module.exports = function additionsContract(label, load) {
             }),
           (e) => e === error
         );
-        assert.equal(parent.getLevel(), Level.WARN);
+        assert.equal(parent.getLevel(), LogLevel.WARN);
       });
       for (const key of ['loggerName', 'context']) {
         it(`a throwing direct ${key} getter leaves the request receiver uninitialized`, () => {
           const target = Object.create(LogRequest.prototype),
             error = new Error(key),
-            source = { message: 'x', level: 'info', timeStamp: 1 };
+            source = { message: 'x', level: 'info', timestamp: 1 };
+
           Object.defineProperty(source, key, {
             get() {
               throw error;
@@ -1414,19 +1553,22 @@ module.exports = function additionsContract(label, load) {
           assert.equal(Object.keys(target).length, 0);
         });
       }
+
       it('reentrant metadata conversion cannot mix fields between records', () => {
         let inner;
         const outer = new LogRequest({
           message: 'outer',
-          timeStamp: 1,
+          timestamp: 1,
           loggerName: {
             toString() {
-              inner = new LogRequest({ message: 'inner', timeStamp: 2, context: { id: 2 }, loggerName: 'inner' });
+              inner = new LogRequest({ message: 'inner', timestamp: 2, context: { id: 2 }, loggerName: 'inner' });
+
               return 'outer';
             }
           },
           context: { id: 1 }
         });
+
         assert.equal(outer.loggerName, 'outer');
         assert.equal(outer.context.id, 1);
         assert.equal(inner.loggerName, 'inner');
@@ -1438,9 +1580,11 @@ module.exports = function additionsContract(label, load) {
         const proxy = new Proxy(target, {
           defineProperty(o, k, d) {
             if (k === 'loggerName') inner = new LogRequest({ loggerName: 'inner', context: { id: 2 } });
+
             return Reflect.defineProperty(o, k, d);
           }
         });
+
         LogRequest.call(proxy, { loggerName: 'outer', context: { id: 1 } });
         assert.equal(proxy.loggerName, 'outer');
         assert.equal(proxy.context.id, 1);
@@ -1450,6 +1594,7 @@ module.exports = function additionsContract(label, load) {
         it(`propagates a lazy result ${key} getter failure without delivery`, () => {
           const error = new Error(key),
             result = { message: 'x' };
+
           Object.defineProperty(result, key, {
             get() {
               throw error;
@@ -1461,6 +1606,7 @@ module.exports = function additionsContract(label, load) {
           );
         });
       }
+
       it('lazy result fields cannot replace severity, timestamp or bound context', () => {
         let record;
         const logger = new Logger({
@@ -1471,22 +1617,25 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         logger.logLazy('warn', () => ({
           message: 'x',
           level: 'off',
-          timeStamp: 0,
+          timestamp: 0,
           context: { id: 2 },
           loggerName: 'fake'
         }));
-        assert.equal(record.level, Level.WARN);
-        assert.notEqual(record.timeStamp, 0);
+        assert.equal(record.level, LogLevel.WARN);
+        assert.notEqual(record.timestamp, 0);
         assert.equal(record.context.id, 1);
         assert.equal(record.loggerName, undefined);
       });
       it('lazy result can be a null-prototype object with a nonenumerable own message', () => {
         const result = Object.create(null);
+
         Object.defineProperty(result, 'message', { value: 'x' });
         let record;
+
         new Logger({
           handlers: [
             (r) => {
@@ -1513,9 +1662,11 @@ module.exports = function additionsContract(label, load) {
         );
         let calls = 0;
         const logger = new Logger({ level: 'warn', handlers: [() => assert.fail()] });
+
         assert.equal(
           logger.logLazy('debug', () => {
             calls++;
+
             return result;
           }),
           false
@@ -1528,6 +1679,7 @@ module.exports = function additionsContract(label, load) {
           filters: [
             () => {
               events.push('old filter');
+
               return true;
             }
           ],
@@ -1538,12 +1690,14 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.equal(
           logger.logLazy('info', function () {
             this.clearFilters()
               .addFilter(() => false)
               .setFormatter(() => assert.fail())
               .setLevel('off');
+
             return { message: 'outer' };
           }),
           true
@@ -1563,6 +1717,7 @@ module.exports = function additionsContract(label, load) {
             )
           ]
         });
+
         logger.log('90', 'low');
         logger.log('1000', 'high');
         assert.deepEqual(
@@ -1576,14 +1731,17 @@ module.exports = function additionsContract(label, load) {
         const options = {
           get level() {
             reads.level++;
+
             return 'info';
           },
           get filter() {
             reads.filter++;
+
             return () => true;
           },
           get formatter() {
             reads.formatter++;
+
             return (r) => r.message;
           }
         };
@@ -1591,6 +1749,7 @@ module.exports = function additionsContract(label, load) {
             count++;
           }, options),
           logger = new Logger({ handlers: [wrapped] });
+
         logger.info('a');
         logger.info('b');
         assert.deepEqual(reads, { level: 1, filter: 1, formatter: 1 });
@@ -1607,12 +1766,14 @@ module.exports = function additionsContract(label, load) {
               }
             ]
           });
+
           assert.equal(logger.info('x'), true);
           assert.equal(called, true);
         }
       });
       it('local formatting distinguishes positive and negative zero', () => {
         let r;
+
         new Logger({
           handlers: [
             api.createHandler(
@@ -1635,6 +1796,7 @@ module.exports = function additionsContract(label, load) {
             }, options)
           ]
         });
+
         logger.info('x');
         logger.warn('x');
         assert.equal(count, 1);
@@ -1644,23 +1806,28 @@ module.exports = function additionsContract(label, load) {
         const history = api.createMemoryHandler({
           get capacity() {
             count++;
+
             return 2;
           }
         });
         const logger = new Logger({ handlers: [history] });
+
         for (let i = 0; i < 5; i++) logger.info(i);
         assert.equal(count, 1);
         assert.equal(history.getRecords().length, 2);
       });
       it('duplicate history registrations retain duplicate references', () => {
         const history = api.createMemoryHandler({ capacity: 3 });
+
         new Logger({ handlers: [history, history] }).info('x');
         const records = history.getRecords();
+
         assert.equal(records.length, 2);
         assert.equal(records[0], records[1]);
       });
       it('global filtering prevents history retention', () => {
         const history = api.createMemoryHandler({ capacity: 2 });
+
         assert.equal(new Logger({ filters: [() => false], handlers: [history] }).info('rejected'), false);
         assert.equal(history.getRecords().length, 0);
       });
@@ -1672,9 +1839,11 @@ module.exports = function additionsContract(label, load) {
         const parent = new Logger({ handlers: [memory] });
         const copy = new Logger(parent);
         const scoped = parent.withContext({ operation: 'import' });
+
         parent.info('parent');
         copy.info('copy');
         const retained = memory.getRecords();
+
         parent.removeHandler(memory);
         assert.equal(parent.info('not retained'), false);
         scoped.info('scoped');
@@ -1710,8 +1879,10 @@ module.exports = function additionsContract(label, load) {
             memory
           ]
         });
+
         logger.info('before');
         const before = memory.getRecords();
+
         logger.info('outer');
         assert.deepEqual(
           seen.map((entry) => entry.message),
@@ -1720,6 +1891,7 @@ module.exports = function additionsContract(label, load) {
         assert.equal(before[0], seen[0]);
         assert.equal(before.length, 1);
         const after = memory.getRecords();
+
         assert.equal(after.length, 2);
         assert.equal(after[0], seen[2]);
         assert.equal(after[1], seen[1]);
@@ -1739,6 +1911,7 @@ module.exports = function additionsContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.info('clear'), true);
         assert.equal(saved[0].message, 'clear');
         assert.equal(memory.getRecords().length, 0);
@@ -1752,10 +1925,12 @@ module.exports = function additionsContract(label, load) {
     describe('bounded memory handler', () => {
       it('is directly usable as a handler with snapshot and clear operations', () => {
         const history = api.createMemoryHandler({ capacity: 3 });
+
         assert.equal(typeof history, 'function');
         assert.equal(typeof history.getRecords, 'function');
         assert.equal(typeof history.clear, 'function');
         const logger = new Logger({ handlers: [history] });
+
         for (let i = 0; i < 5; i++) logger.info(i);
         assert.deepEqual(
           Array.from(history.getRecords(), (r) => r.message),
@@ -1769,6 +1944,7 @@ module.exports = function additionsContract(label, load) {
           const history = api.createMemoryHandler({ capacity }),
             oracle = [];
           const logger = new Logger({ handlers: [history] });
+
           for (let i = 0; i < 300; i++) {
             if (i % 53 === 52) {
               history.clear();
@@ -1778,6 +1954,7 @@ module.exports = function additionsContract(label, load) {
               oracle.push(i);
               if (oracle.length > capacity) oracle.shift();
             }
+
             assert.deepEqual(
               Array.from(history.getRecords(), (r) => r.message),
               oracle
@@ -1785,9 +1962,11 @@ module.exports = function additionsContract(label, load) {
           }
         });
       }
+
       it('defaults to retaining 100 records', () => {
         const history = api.createMemoryHandler(),
           logger = new Logger({ handlers: [history] });
+
         for (let i = 0; i < 110; i++) logger.info(i);
         assert.equal(history.getRecords().length, 100);
         assert.equal(history.getRecords()[0].message, 10);
@@ -1795,9 +1974,11 @@ module.exports = function additionsContract(label, load) {
       it('returns independent arrays but preserves record and nested-payload references', () => {
         const history = api.createMemoryHandler({ capacity: 2 }),
           payload = { id: 1 };
+
         new Logger({ handlers: [history] }).info(payload);
         const a = history.getRecords(),
           b = history.getRecords();
+
         assert.notEqual(a, b);
         assert.equal(a[0], b[0]);
         payload.id = 2;
@@ -1808,8 +1989,10 @@ module.exports = function additionsContract(label, load) {
       it('clear does not mutate previous snapshots and does not unregister the handler', () => {
         const history = api.createMemoryHandler({ capacity: 2 }),
           logger = new Logger({ handlers: [history] });
+
         logger.info('old');
         const before = history.getRecords();
+
         history.clear();
         history.clear();
         logger.info('new');
@@ -1819,15 +2002,17 @@ module.exports = function additionsContract(label, load) {
       });
       it('keeps insertion order, not timestamp order', () => {
         const history = api.createMemoryHandler({ capacity: 3 });
-        for (const timeStamp of [30, 10, 20]) history(new LogRequest({ message: timeStamp, timeStamp }));
+
+        for (const timestamp of [30, 10, 20]) history(new LogRequest({ message: timestamp, timestamp }));
         assert.deepEqual(
-          Array.from(history.getRecords(), (r) => r.timeStamp),
+          Array.from(history.getRecords(), (r) => r.timestamp),
           [30, 10, 20]
         );
       });
       it('can be shared by independent loggers and nested scopes', () => {
         const history = api.createMemoryHandler({ capacity: 5 });
         const logger = new Logger({ handlers: [history] });
+
         logger.info('root');
         logger.withContext({ id: 1 }).info('context');
         assert.equal(history.getRecords().length, 2);
@@ -1836,11 +2021,14 @@ module.exports = function additionsContract(label, load) {
       it('snapshots capacity at creation and grows storage on demand', () => {
         const options = { capacity: 2 },
           history = api.createMemoryHandler(options);
+
         options.capacity = 10;
         const logger = new Logger({ handlers: [history] });
+
         for (let i = 0; i < 4; i++) logger.info(i);
         assert.equal(history.getRecords().length, 2);
         const huge = api.createMemoryHandler({ capacity: 4294967295 });
+
         huge({ message: 'single' });
         assert.equal(huge.getRecords().length, 1);
       });
@@ -1860,6 +2048,7 @@ module.exports = function additionsContract(label, load) {
       it('supports destructured getRecords and clear without receiver dependence', () => {
         const history = api.createMemoryHandler({ capacity: 1 });
         const { getRecords, clear } = history;
+
         history({ message: 1 });
         assert.equal(getRecords().length, 1);
         clear();

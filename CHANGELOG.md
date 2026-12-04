@@ -2,52 +2,62 @@
 
 ## Unreleased
 
-Planned version: 2.0.0. These changes are prepared for review and remain unpublished. This entry describes prepared changes and verification capabilities, not a passing result for every candidate; candidate-specific reports must identify executed environments and outstanding gates.
+Target version: 2.0.0. Changes below are relative to the published 1.0.1 package.
+
+### Record transformations
+
+- Add global/scoped transformer configuration, including registration through `defaultLogger`.
+- Add `createOutputHandler` with local severity, record transformers, filtering, output formatting and synchronous `consume`, including focused CommonJS/ESM/source entries and public TypeScript types.
+- Validate complete replacement envelopes using captured own descriptors, preserving admitted LogLevel/time and removing omitted metadata/annotations.
+- Breaking: rename `timeStamp` to `timestamp` across records, inputs and serialization; reject retired own envelope keys without invoking their getters. See migration.md.
+- Retain message-only formatter APIs, synchronous failure behavior, shallow ownership and existing runtime/compiler floors.
+
+### Optional asynchronous delivery
+
+- Add `createAsyncDelivery` with synchronous bounded admission, deferred FIFO sends, immutable cumulative prefix reports and idempotent close. The logger remains synchronous.
+- Publish typed root/focused/source entries, with late Promise capability checks and normal runtime, compiler, browser and package regression coverage.
 
 ### Breaking changes
 
-- Filters, formatters and handlers receive one `LogRequest`; formatters return a replacement message while parameters, severity and timestamp survive. See [migration.md](migration.md) before upgrading from 1.x.
-- Invalid configuration throws; invalid per-message severities return `false`. Promise/thenable callback results are rejected because dispatch is synchronous.
-- Consumer requirements follow [Runtime support](README.md#runtime-support), including the native ESM release lines; browser bundles target ES2017. Development tooling requires Node 22.16 or later.
+- Rename the standalone browser and worker global to `goLogs`. The exports-only UMD property and TypeScript script namespace use the same name. See [migration.md](migration.md#browser-global-renamed-to-gologs).
 
-### Public behaviour
+- Rename the draft severity query from `isEnabled` to `isLevelEnabled` on instances, root exports and focused imports, without a compatibility alias. Threshold-only behavior is unchanged; `LogLevel.OFF` remains the off switch, with no separate enabled flag. See [migration.md](migration.md#severity-query-naming).
 
-- Reject and observe browser host thenables, including `document.all` results and callable host `then` members, consistently across logger and destination callbacks. Preserve ordinary host payloads and primitive results.
-- Preserve `createHandler` callback receiver types in TypeScript: allow receiver-free/bound wrappers to run directly and custom receivers to run as methods, while retaining Logger context and required receivers for dependent callbacks.
-- Exported `LogRequest`, severity-only `isEnabled`, synchronous `logLazy`, reusable `consoleHandler`, independently scoped `withContext`, destination-local `createHandler`, and bounded `createMemoryHandler`.
-- Added optional readonly `loggerName` and shallow-frozen context metadata; preserved shallow payload ownership and parameters through formatting.
-- Preserve own string and symbol annotations through global and local message formatting, including nonenumerable properties and accessor descriptors without invoking their getters.
-- Fixed detached static delegates, default-console routing and one-time handler initialisation. Preserved duplicate registrations, callback exceptions and filter/formatter effects without handlers.
-- Stabilised reentrant dispatch through copy-on-write registrations and per-call snapshots.
-- Normalised finite decimal severities, custom-level navigation and built-in lookups without an unbounded custom-level cache.
-- Read constructor options and console method accessors once, preserved console receivers, locked reinitialised request fields, and observed unsupported thenable methods once.
-- Invoke configured callbacks and console methods directly even when their own `call` or `apply` properties are overridden. Preserve callback receivers, arguments, errors, results and disabled gating.
-- Forwarded lazy parameter arrays to console by index even when concat spreadability or iterator hooks are customised.
-- Validate the captured console before method lookup and avoid rereading the global after capture, so changing console accessors cannot abort later handlers through a stale absence check.
-- Avoided unnecessary record/clock work for empty pipelines and Level allocation for rejected calls; copied ordered memory snapshots efficiently without changing wrapped-history ordering.
+- Rename the severity constructor/export and focused/source entries from `Level` to `LogLevel`; rename the TypeScript types to `LogLevel`, `LogLevelInput` and `LogLevelConstructor`. Remove `Logger.Level`; contextual `level` fields/options and `getLevel()`/`setLevel()` are unchanged. See [migration.md](migration.md#severity-constructor-renamed-to-loglevel).
 
-- Reject malformed numeric Level members without coercion. Capture numeric severities once for admission and retain the accepted Level identity through record construction and formatting. Accept genuine Date timestamps regardless of display tags.
-- Capture callback-array lengths once and validate every captured entry. Reject asynchronous callback results without assimilating discarded fulfilment payloads, including self-resolving thenables.
+- Remove Logger static instance-method delegates and `Logger.getDefault()`. Expose the shared `defaultLogger` instance for configuration; root and instance imports initialize it, while independent and function-only focused imports stay cold. Preserve named logging functions, `isLevelEnabled`, prototype dispatch and callable/copy construction. See [migration.md](migration.md#explicit-default-logger-access).
+
+- Filters, formatters and handlers receive one `LogRequest` instead of positional level/message/parameter arguments. Formatters replace only the message; array results stay message values, `undefined` becomes the message, and parameters survive. See [migration.md](migration.md).
+- Invalid configuration throws; invalid per-message severities return `false`. Callback results must be synchronous: Promise/thenable results throw instead of being silently accepted.
+- Configuration changes during dispatch apply to subsequent calls; reentrant calls see the updated configuration. Named loggers add readonly `loggerName` metadata to records.
+- Runtime requirements follow [Runtime support](README.md#runtime-support): CommonJS supports Node 8.0.0+, native ESM uses the documented Node release lines, and browser bundles target ES2017.
+
+### Added
+
+- Every top-level function has its own import path, such as `go-logs/createMemoryHandler`. Subpaths expose the same functions as the package root.
+
+- Exported `LogRequest`, threshold-only `isLevelEnabled`, lazy `logLazy`, reusable `consoleHandler`, contextual `withContext`, destination-local `createHandler`, and bounded `createMemoryHandler`.
+- Shallow-frozen context metadata and independent logger configuration copies. Memory snapshots retain payload references and preserve insertion order.
+- Root and focused-entry TypeScript declarations, default and named root imports, and verified emitted consumers. The legacy compiler minimum is TypeScript 4.3.5; Node16/NodeNext and Bundler modes have their documented compiler requirements.
+
+### Fixed
+
+- Accept readonly filter and handler arrays in TypeScript logger construction while preserving mutable `LoggerOptions` fields.
+- Receiver-independent named logging, correct console method selection and receiver binding, and stable console capture when global accessors change.
+- Finite severity validation, custom-level navigation, record metadata preservation, and callback registration snapshots without an unbounded custom-level cache.
+- Single reads of options and callback accessors, native callback invocation when `call`/`apply` are overridden, and observation of rejected thenables without adopting discarded fulfillment values.
+- Native symbol/descriptor annotations, readonly record fields, indexed console parameters, and browser host values such as `document.all` retain their documented behavior.
 
 ### Distribution and maintenance
 
-- Document existing native dependencies and optional console/UMD host globals without changing runtime support or installing polyfills. Check absence before fresh root/focused imports and every bundle loader, repeat the contract against installed consumers and real browser realms, and use deliberate guard/fallback faults to verify test sensitivity.
-- Report measured executable source-line coverage in the README badge; keep source, branch/function and API reference coverage claims distinct.
-- Preserve complete inferred request types, explicit undefined defaults and union Level factory inputs. Infer message and parameter types across heterogeneous request-input unions. Keep downstream declaration emission and direct factory callback use compatible. Validate request input fields when the factory is passed directly as a callback. Document the wrapper callback needed for precise mapped payload inference, while preserving the callable/constructable API.
-- Detect uncaught parent/iframe errors and unhandled iframe/worker rejections even when failure reasons cannot be converted to strings; consume only expected probes and retain unrelated failures.
-- Reject empty test discovery and preserve falsy build failures through cleanup and recovery. Execute examples expecting the base Error type.
-- Clarify that native ESM focused source entries support default imports and destructuring, while root named and default imports remain supported.
-- Added a whole-library default export alongside existing named exports and verified compiled TypeScript imports with interop enabled and disabled.
-- Preserved object-spread context copying semantics on Node 8, including proxy traps, symbols, getters and `__proto__`.
-- Included root and supported source-entry declarations, migration guidance, source, UMD readable/minified bundles and the minified source map.
-- Licensed the library's own code under MIT while preserving the independent go-constant LGPL licence and bundled notices.
-- Generated a complete ignored `package/` directory from a private development root; built and packed one candidate for exact-tarball verification across runtimes and browser checks.
-- Rejected missing supplied tarballs, altered digests and corrupted embedded source maps; guarded wrong-directory packing/publication.
-- Fixed benchmark directory resolution beside `package.json` and reported bounded worker timeouts separately from worker errors. Tooling checks use the supplied installed candidate, including from clean checkouts without a local build.
-- Built with pinned webpack and Terser; preserved previous distribution on failures and checked reproducible artefacts. Removed the superseded whitespace-only fallback.
-- Updated webpack and its lockfile dependencies; removed unused webpack-cli, UglifyJS and direct Acorn dependencies.
-- Generated README metadata/navigation, aligned test/benchmark tooling names, and verified real installed CommonJS/ESM/type consumers and Chrome iframe/worker behaviour.
-- Excluded development guides and temporary review/measurement output from npm; consolidated unpublished draft notes into this release entry.
+- Ship source maps for both browser bundles, with minification mappings composed back to embedded authored modules. Validate source freshness and actual exception locations.
+- Pin all CI actions to immutable commits and share the default contributor Node selection through `.nvmrc`; consumer runtime and compiler floors are unchanged.
+
+- Complete private-root builds generate the self-contained consumer package with source, declarations, UMD bundles, source maps and required notices. Builds preserve prior output on failure; release checks use one exact archive.
+- Added source and installed regressions, optional-capability checks before fresh loading, actual minimum-runtime and compiler checks, and Chromium/Firefox/WebKit verification of both bundles and the packaged script-tag example.
+- Nested `temp` and `.tmp` experiments are preserved locally and excluded from package inputs and development checks. Completed review records are summarized in the shared library tracker.
+- Generated README/API documentation includes executable examples and versioned jsDelivr downloads. Consumer CDN and runtime metadata remain owned by the package generator.
+- The npm package and standalone browser bundles use MIT and have no runtime dependencies.
 
 ## 1.0.1 — 2023-05-01
 

@@ -22,6 +22,7 @@ function shadow(callback, property, kind) {
                 }
         }
   );
+
   return callback;
 }
 
@@ -35,6 +36,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
     'wrapped-formatter',
     'wrapped-handler'
   ];
+
   for (const kind of ['throwing getter', 'noncallable', 'redirecting']) {
     for (const stage of stages) {
       check(stage + ' invokes the callback with a ' + kind + ' own call property', function () {
@@ -49,6 +51,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
         const capture = function (request) {
           forwarded = request;
         };
+
         const callback = shadow(
           function (request) {
             calls++;
@@ -58,6 +61,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             if (stage === 'factory') return { message: message, params: [parameter] };
             if (stage.indexOf('filter') !== -1) return true;
             if (stage.indexOf('formatter') !== -1) return replacement;
+
             return false; // Handler return values do not veto dispatch.
           },
           'call',
@@ -69,21 +73,25 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             function (request) {
               original = request;
               request[annotation] = parameter;
+
               return true;
             }
           ],
           handlers: [capture]
         });
+
         if (stage === 'filter') logger.addFilter(callback);
         if (stage === 'formatter') logger.setFormatter(callback);
         if (stage === 'handler') logger.clearHandlers().addHandler(callback).addHandler(capture);
         if (stage.indexOf('wrapped-') === 0) {
           const localStage = stage.slice('wrapped-'.length);
           const options = {};
+
           if (localStage !== 'handler') options[localStage] = callback;
           logger.clearHandlers().addHandler(api.createHandler(localStage === 'handler' ? callback : capture, options));
           if (localStage === 'handler') logger.addHandler(capture);
         }
+
         assert.strictEqual(
           stage === 'factory' ? logger.logLazy('info', callback) : logger.info(message, parameter),
           true
@@ -93,13 +101,14 @@ module.exports = function callbackInvocationContract(api, environment, check) {
         assert.strictEqual(forwarded.message, stage.indexOf('formatter') !== -1 ? replacement : message);
         assert.strictEqual(forwarded.params, original.params);
         assert.strictEqual(forwarded.params[0], parameter);
-        assert.strictEqual(forwarded.level, api.Level.INFO);
-        assert.strictEqual(forwarded.timeStamp, original.timeStamp);
+        assert.strictEqual(forwarded.level, api.LogLevel.INFO);
+        assert.strictEqual(forwarded.timestamp, original.timestamp);
         assert.strictEqual(forwarded.context, original.context);
         assert.strictEqual(forwarded[annotation], parameter);
         assert.strictEqual(forwarded === original, stage.indexOf('formatter') === -1);
       });
     }
+
     for (const fallback of [false, true]) {
       check(
         'console ' + (fallback ? 'fallback' : 'selected') + ' output ignores a ' + kind + ' own apply property',
@@ -120,6 +129,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             'apply',
             kind
           );
+
           target[fallback ? 'log' : 'info'] = output;
           Object.defineProperty(environment, 'console', {
             value: target,
@@ -138,6 +148,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       );
     }
   }
+
   for (const laterValue of ['undefined', 'null', 'throw']) {
     check('console capture ignores a later global value: ' + laterValue, function () {
       const previous = Object.getOwnPropertyDescriptor(environment, 'console');
@@ -155,12 +166,14 @@ module.exports = function callbackInvocationContract(api, environment, check) {
           outputs++;
         }
       };
+
       try {
         Object.defineProperty(environment, 'console', {
           configurable: true,
           get: function () {
             if (++reads <= 2) return target;
             if (laterValue === 'throw') throw new Error('console was read after capture');
+
             return laterValue === 'null' ? null : undefined;
           }
         });
@@ -172,6 +185,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             }
           ]
         });
+
         assert.strictEqual(logger.info(message, parameter), true);
         assert.strictEqual(outputs, 1);
         assert.strictEqual(later, 1);
@@ -181,6 +195,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       }
     });
   }
+
   for (const missing of [undefined, null]) {
     check('a console disappearing during capture leaves later handlers enabled: ' + String(missing), function () {
       const previous = Object.getOwnPropertyDescriptor(environment, 'console');
@@ -191,6 +206,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
           assert.fail('parameters inspected without output');
         }
       });
+
       try {
         Object.defineProperty(environment, 'console', {
           configurable: true,
@@ -212,6 +228,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             }
           ]
         });
+
         assert.strictEqual(
           logger.logLazy('info', function () {
             return { message: 'entry', params: params };
@@ -225,17 +242,20 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       }
     });
   }
+
   for (const throwAt of [1, 2]) {
     check('console global getter errors propagate during read ' + throwAt, function () {
       const previous = Object.getOwnPropertyDescriptor(environment, 'console');
       const error = new Error('console getter');
       let reads = 0,
         later = 0;
+
       try {
         Object.defineProperty(environment, 'console', {
           configurable: true,
           get: function () {
             if (++reads === throwAt) throw error;
+
             return {
               info: function () {
                 assert.fail('output after getter failure');
@@ -251,6 +271,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
             }
           ]
         });
+
         assert.throws(
           function () {
             logger.info('entry');
@@ -287,12 +308,14 @@ module.exports = function callbackInvocationContract(api, environment, check) {
           }
         ]
       });
+
       if (stage === 'filter') logger.addFilter(callback);
       if (stage === 'formatter') logger.setFormatter(callback);
       if (stage === 'handler') logger.addHandler(callback);
       if (stage.indexOf('wrapped-') === 0) {
         const localStage = stage.slice('wrapped-'.length);
         const options = {};
+
         if (localStage !== 'handler') options[localStage] = callback;
         logger.clearHandlers().addHandler(
           api.createHandler(
@@ -305,6 +328,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
           )
         );
       }
+
       logger.addHandler(function () {
         assert.fail('dispatch must stop at the failing callback');
       });
@@ -321,6 +345,129 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       assert.strictEqual(later, stage === 'handler' ? 1 : 0);
     });
   }
+
+  check('global/local transformations preserve provenance and output/record separation', function () {
+    let output, local;
+    const memory = api.createMemoryHandler();
+    const logger = new api.Logger({
+      transformers: [
+        function (record) {
+          return Object.assign({}, record, { message: 'global' });
+        }
+      ],
+      handlers: [
+        api.createOutputHandler(
+          function (record) {
+            return record.message;
+          },
+          {
+            transformers: [
+              function (record) {
+                return Object.assign({}, record, { message: 'local' });
+              }
+            ],
+            consume: function (value, record) {
+              assert.strictEqual(this, logger);
+              output = value;
+              local = record;
+            }
+          }
+        ),
+        memory
+      ]
+    });
+
+    assert.strictEqual(logger.info('private'), true);
+    const shared = memory.getRecords()[0];
+
+    assert.strictEqual(output, 'local');
+    assert.strictEqual(shared.message, 'global');
+    assert.strictEqual(local.level, shared.level);
+    assert.strictEqual(local.timestamp, shared.timestamp);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(local, 'timeStamp'), false);
+  });
+  check('retired own time keys reject in construction and full replacements without invoking getters', function () {
+    let reads = 0;
+    const input = Object.defineProperty({ timestamp: 1 }, 'timeStamp', {
+      get: function () {
+        reads++;
+        throw Error('old getter');
+      }
+    });
+
+    assert.throws(
+      function () {
+        api.LogRequest(input);
+      },
+      function (error) {
+        return error.name === 'TypeError';
+      }
+    );
+    const logger = new api.Logger({
+      transformers: [
+        function (record) {
+          return Object.defineProperty(Object.assign({}, record), 'timeStamp', {
+            get: function () {
+              reads++;
+              throw Error('old getter');
+            }
+          });
+        }
+      ]
+    });
+
+    assert.throws(
+      function () {
+        logger.info('x');
+      },
+      function (error) {
+        return error.name === 'TypeError';
+      }
+    );
+    assert.strictEqual(reads, 0);
+  });
+  for (const stage of ['transformer', 'filter', 'formatter', 'consume']) {
+    check('output pipeline ' + stage + ' ignores shadowed call/apply properties', function () {
+      let calls = 0;
+      const callback = shadow(
+        shadow(
+          function (value) {
+            calls++;
+            assert.strictEqual(this, logger);
+
+            return stage === 'filter' ? true : value;
+          },
+          'call',
+          'throwing getter'
+        ),
+        'apply',
+        'throwing getter'
+      );
+      const handler = api.createOutputHandler(
+        stage === 'formatter'
+          ? callback
+          : function (r) {
+              return r;
+            },
+        {
+          transformers: [
+            stage === 'transformer'
+              ? callback
+              : function (r) {
+                  return r;
+                }
+          ],
+          filter: stage === 'filter' ? callback : null,
+          consume: stage === 'consume' ? callback : function () {}
+        }
+      );
+      const logger = new api.Logger({ handlers: [handler] });
+
+      assert.strictEqual(logger.info('x'), true);
+      assert.strictEqual(calls, 1);
+    });
+  }
+
   check('disabled and rejected pipelines never inspect or invoke callbacks', function () {
     const fail = shadow(
       function () {
@@ -330,6 +477,7 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       'throwing getter'
     );
     const logger = new api.Logger({ level: 'off', filters: [fail], formatter: fail, handlers: [fail] });
+
     assert.strictEqual(logger.info('disabled'), false);
     assert.strictEqual(logger.logLazy('info', fail), false);
     logger.setLevel('warn');
@@ -343,12 +491,15 @@ module.exports = function callbackInvocationContract(api, environment, check) {
       'call',
       'noncallable'
     );
+
     logger.setLevel('all').clearFilters().addFilter(reject);
     assert.strictEqual(logger.info('filtered'), false);
     const request = new api.LogRequest({ level: 'info', params: [] });
+
     for (const level of ['off', 'warn']) {
       assert.strictEqual(api.createHandler(fail, { level: level, filter: fail, formatter: fail })(request), undefined);
     }
+
     assert.strictEqual(api.createHandler(fail, { filter: reject, formatter: fail })(request), undefined);
   });
 };

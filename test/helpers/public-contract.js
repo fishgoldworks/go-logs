@@ -30,10 +30,11 @@ const invalidLevels = [
 // The same black-box contract is used for source and both browser deliverables.
 module.exports = function publicContract(label, load) {
   describe(label, function () {
-    let api, Logger, Level, LogRequest;
+    let api, defaultLogger, Logger, LogLevel, LogRequest;
+
     beforeEach(function () {
       api = load();
-      ({ Logger, Level, LogRequest } = api);
+      ({ defaultLogger, Logger, LogLevel, LogRequest } = api);
     });
 
     it('exports the complete public API', function () {
@@ -41,93 +42,89 @@ module.exports = function publicContract(label, load) {
         Object.keys(api).sort(),
         [
           'Logger',
-          'Level',
+          'defaultLogger',
+          'LogLevel',
           'LogRequest',
-          'isEnabled',
+          'isLevelEnabled',
           'log',
           'logLazy',
           'consoleHandler',
           'createHandler',
           'createMemoryHandler',
+          'createOutputHandler',
+          'createAsyncDelivery',
           ...methodNames
         ].sort()
       );
-      assert.equal(Logger.Level, Level);
+      assert.equal(Object.prototype.hasOwnProperty.call(Logger, 'Level'), false);
+      assert.deepEqual(Object.keys(Logger), []);
+      assert.equal(Logger.getDefault, undefined);
+      for (const name of Object.keys(Logger.prototype)) assert.equal(Logger[name], undefined, name);
       assert.equal(typeof LogRequest, 'function');
     });
 
     for (const name of ['log', ...methodNames]) {
-      for (const style of ['namespace', 'destructured', 'arbitrary receiver', 'static detached']) {
+      for (const style of ['namespace', 'destructured', 'arbitrary receiver', 'default namespace detached']) {
         it(`${name}: ${style} forwards message, level, params and boolean`, function () {
           const records = [];
-          Logger.clearHandlers().addHandler((req) => {
+
+          defaultLogger.clearHandlers().addHandler((req) => {
             records.push(req);
           });
           const message = { text: 'hello' };
           const params = [undefined, null, false, 0, { id: 1 }];
-          const args = name === 'log' ? [Level.WARN, message, ...params] : [message, ...params];
+          const args = name === 'log' ? [LogLevel.WARN, message, ...params] : [message, ...params];
           let result;
+
           if (style === 'namespace') result = api[name](...args);
           else if (style === 'arbitrary receiver') result = api[name].apply({}, args);
           else {
-            const fn = style === 'static detached' ? Logger[name] : api[name];
+            const fn = style === 'default namespace detached' ? api.default[name] : api[name];
+
             result = fn(...args);
           }
+
           assert.equal(result, true);
           assert.equal(records.length, 1);
           assert.equal(records[0].message, message);
           assert.deepEqual(Array.from(records[0].params), params);
-          assert.equal(records[0].level, name === 'log' ? Level.WARN : Level[name.toUpperCase()]);
+          assert.equal(records[0].level, name === 'log' ? LogLevel.WARN : LogLevel[name.toUpperCase()]);
         });
       }
     }
 
-    it('detached configuration methods target the singleton', function () {
-      const {
-        setName,
-        getName,
-        setLevel,
-        getLevel,
-        addFilter,
-        getAllFilters,
-        removeFilter,
-        clearFilters,
-        addHandler,
-        getAllHandlers,
-        removeHandler,
-        clearHandlers,
-        setFormatter,
-        getFormatter,
-        getDefault
-      } = Logger;
+    it('explicit configuration methods target the singleton', function () {
+      const owner = defaultLogger;
       const filter = () => true;
       const handler = () => {};
+
       const formatter = (req) => req.message;
-      assert.equal(setName('named'), getDefault());
-      assert.equal(getName(), 'named');
-      assert.equal(setLevel('warn'), getDefault());
-      assert.equal(getLevel(), Level.WARN);
-      assert.equal(clearFilters(), getDefault());
-      assert.equal(addFilter(filter), getDefault());
-      assert.deepEqual(Array.from(getAllFilters()), [filter]);
-      assert.equal(removeFilter(filter), getDefault());
-      assert.equal(getAllFilters().length, 0);
-      assert.equal(clearHandlers(), getDefault());
-      assert.equal(addHandler(handler), getDefault());
-      assert.deepEqual(Array.from(getAllHandlers()), [handler]);
-      assert.equal(removeHandler(handler), getDefault());
-      assert.equal(getAllHandlers().length, 0);
-      assert.equal(setFormatter(formatter), getDefault());
-      assert.equal(getFormatter(), formatter);
-      assert.equal(setFormatter(null), getDefault());
-      assert.equal(getFormatter(), null);
+
+      assert.equal(owner.setName('named'), owner);
+      assert.equal(owner.getName(), 'named');
+      assert.equal(owner.setLevel('warn'), owner);
+      assert.equal(owner.getLevel(), LogLevel.WARN);
+      assert.equal(owner.clearFilters(), owner);
+      assert.equal(owner.addFilter(filter), owner);
+      assert.deepEqual(Array.from(owner.getAllFilters()), [filter]);
+      assert.equal(owner.removeFilter(filter), owner);
+      assert.equal(owner.getAllFilters().length, 0);
+      assert.equal(owner.clearHandlers(), owner);
+      assert.equal(owner.addHandler(handler), owner);
+      assert.deepEqual(Array.from(owner.getAllHandlers()), [handler]);
+      assert.equal(owner.removeHandler(handler), owner);
+      assert.equal(owner.getAllHandlers().length, 0);
+      assert.equal(owner.setFormatter(formatter), owner);
+      assert.equal(owner.getFormatter(), formatter);
+      assert.equal(owner.setFormatter(null), owner);
+      assert.equal(owner.getFormatter(), null);
     });
 
     for (const thresholdName of levelNames) {
       for (const messageName of levelNames) {
         it(`level matrix: threshold ${thresholdName}, message ${messageName}`, function () {
-          const threshold = Level[thresholdName.toUpperCase()];
-          const messageLevel = Level[messageName.toUpperCase()];
+          const threshold = LogLevel[thresholdName.toUpperCase()];
+          const messageLevel = LogLevel[messageName.toUpperCase()];
           let count = 0;
           const logger = new Logger({
             level: threshold,
@@ -138,8 +135,9 @@ module.exports = function publicContract(label, load) {
             ]
           });
           const expected = threshold.value !== 0 && messageLevel.value !== 0 && messageLevel.value >= threshold.value;
+
           assert.equal(logger.log(messageLevel, 'message'), expected);
-          assert.equal(logger.isEnabled(messageLevel), expected);
+          assert.equal(logger.isLevelEnabled(messageLevel), expected);
           assert.equal(count, expected ? 1 : 0);
         });
       }
@@ -147,73 +145,80 @@ module.exports = function publicContract(label, load) {
 
     for (const name of levelNames) {
       it(`level ${name} resolves consistently from every supported representation`, function () {
-        const level = Level[name.toUpperCase()];
+        const level = LogLevel[name.toUpperCase()];
+
         for (const input of [level, level.value, level.name, String(level.value)]) {
-          assert.equal(Level.get(input), level);
+          assert.equal(LogLevel.get(input), level);
           assert.equal(new Logger({ level: input }).getLevel(), level);
         }
       });
     }
+
     for (let i = 0; i < invalidLevels.length; i++) {
       it(`invalid level case ${i}: lookup/navigation fail normally, configuration throws`, function () {
         const invalid = invalidLevels[i];
-        assert.equal(Level.get(invalid), undefined);
-        assert.equal(Level.above(invalid), undefined);
-        assert.equal(Level.below(invalid), undefined);
+
+        assert.equal(LogLevel.get(invalid), undefined);
+        assert.equal(LogLevel.above(invalid), undefined);
+        assert.equal(LogLevel.below(invalid), undefined);
         const logger = new Logger({ handlers: [() => assert.fail('must not dispatch')] });
+
         assert.equal(logger.log(invalid, 'ignored'), false);
-        assert.equal(logger.isEnabled(invalid), false);
+        assert.equal(logger.isLevelEnabled(invalid), false);
         assert.throws(() => logger.setLevel(invalid), { name: 'TypeError' });
-        assert.equal(logger.getLevel(), Level.ALL);
+        assert.equal(logger.getLevel(), LogLevel.ALL);
       });
     }
 
-    // navigation must reject malformed Level members just as admission does.
+    // navigation must reject malformed LogLevel members just as admission does.
     function assertInvalidMember(value) {
-      const input = Object.create(Level.prototype);
+      const input = Object.create(LogLevel.prototype);
+
       input.value = value;
       const logger = new Logger({ level: 'info', handlers: [() => assert.fail('invalid severity dispatched')] });
-      assert.equal(Level.get(input), undefined);
-      assert.equal(Level.above(input), undefined);
-      assert.equal(Level.below(input), undefined);
-      assert.equal(logger.isEnabled(input), false);
+
+      assert.equal(LogLevel.get(input), undefined);
+      assert.equal(LogLevel.above(input), undefined);
+      assert.equal(LogLevel.below(input), undefined);
+      assert.equal(logger.isLevelEnabled(input), false);
       assert.equal(logger.log(input, 'ignored'), false);
       assert.equal(
         logger.logLazy(input, () => assert.fail('invalid severity evaluated its factory')),
         false
       );
       assert.throws(() => logger.setLevel(input), { name: 'TypeError' });
-      assert.equal(logger.getLevel(), Level.INFO);
+      assert.equal(logger.getLevel(), LogLevel.INFO);
     }
 
-    it('numeric strings inside malformed Level instances are not numeric members', function () {
+    it('numeric strings inside malformed LogLevel instances are not numeric members', function () {
       for (const value of ['350', '0', '1e2']) assertInvalidMember(value);
     });
 
-    it('non-finite Level members are rejected by navigation and admission', function () {
+    it('non-finite LogLevel members are rejected by navigation and admission', function () {
       for (const value of [NaN, Infinity, -Infinity]) assertInvalidMember(value);
     });
 
-    it('nullish and boolean Level members are not coerced into severities', function () {
+    it('nullish and boolean LogLevel members are not coerced into severities', function () {
       for (const value of [undefined, null, false, true]) assertInvalidMember(value);
     });
 
-    it('bigint and symbol Level members are rejected without comparison errors', function () {
+    it('bigint and symbol LogLevel members are rejected without comparison errors', function () {
       for (const value of [350n, Symbol('invalid severity')]) assertInvalidMember(value);
     });
 
-    it('navigation never coerces an object stored in a malformed Level member', function () {
+    it('navigation never coerces an object stored in a malformed LogLevel member', function () {
       const value = {
         get [Symbol.toPrimitive]() {
           return assert.fail('must not inspect numeric coercion hooks');
         }
       };
+
       assertInvalidMember(value);
     });
 
-    it('errors from Level value accessors still propagate unchanged', function () {
+    it('errors from LogLevel value accessors still propagate unchanged', function () {
       const error = new Error('application accessor');
-      const input = Object.create(Level.prototype, {
+      const input = Object.create(LogLevel.prototype, {
         value: {
           get() {
             throw error;
@@ -221,10 +226,11 @@ module.exports = function publicContract(label, load) {
         }
       });
       const logger = new Logger();
+
       for (const read of [
-        () => Level.above(input),
-        () => Level.below(input),
-        () => logger.isEnabled(input),
+        () => LogLevel.above(input),
+        () => LogLevel.below(input),
+        () => logger.isLevelEnabled(input),
         () => logger.log(input, 'ignored'),
         () => logger.logLazy(input, () => assert.fail('must not evaluate factory')),
         () => logger.setLevel(input)
@@ -232,33 +238,37 @@ module.exports = function publicContract(label, load) {
         assert.throws(read, (thrown) => thrown === error);
     });
 
-    it('navigation reads a valid Level member once and preserves inherited valid values', function () {
+    it('navigation reads a valid LogLevel member once and preserves inherited valid values', function () {
       let reads = 0;
-      const input = Object.create(Level.prototype, {
+      const input = Object.create(LogLevel.prototype, {
         value: {
           get() {
             reads++;
+
             return 350;
           }
         }
       });
-      assert.equal(Level.above(input), Level.WARN);
+
+      assert.equal(LogLevel.above(input), LogLevel.WARN);
       assert.equal(reads, 1);
       reads = 0;
-      assert.equal(Level.below(input), Level.INFO);
+      assert.equal(LogLevel.below(input), LogLevel.INFO);
       assert.equal(reads, 1);
-      const custom = Level(350, 'notice');
+      const custom = LogLevel(350, 'notice');
+
       for (const value of [custom, Object.create(custom)]) {
-        assert.equal(Level.above(value), Level.WARN);
-        assert.equal(Level.below(value), Level.INFO);
+        assert.equal(LogLevel.above(value), LogLevel.WARN);
+        assert.equal(LogLevel.below(value), LogLevel.INFO);
         assert.equal(new Logger({ level: value }).getLevel(), value);
       }
     });
 
     function changingLevel(first, later) {
       let reads = 0;
+
       return {
-        level: Object.create(Level.prototype, {
+        level: Object.create(LogLevel.prototype, {
           value: {
             get() {
               return ++reads === 1 ? first : later;
@@ -271,17 +281,19 @@ module.exports = function publicContract(label, load) {
       };
     }
 
-    for (const method of ['isEnabled', 'log', 'logLazy']) {
+    for (const method of ['isLevelEnabled', 'log', 'logLazy']) {
       for (const first of [NaN, Infinity, -Infinity]) {
         it(method + ' rejects the first non-finite severity without rereading it: ' + first, function () {
           const input = changingLevel(first, 350);
           const logger = new Logger({ handlers: [() => assert.fail('invalid severity dispatched')] });
           const payload =
             method === 'logLazy' ? () => assert.fail('invalid severity evaluated its factory') : 'ignored';
+
           assert.equal(logger[method](input.level, payload), false);
           assert.equal(input.reads, 1);
         });
       }
+
       for (const later of [NaN, 350]) {
         it(method + ' uses one valid severity capture even when its next value is ' + later, function () {
           const input = changingLevel(350, later);
@@ -306,13 +318,15 @@ module.exports = function publicContract(label, load) {
             method === 'logLazy'
               ? () => {
                   factories++;
+
                   return { message: 'entry', params: [42] };
                 }
               : 'entry';
+
           assert.equal(logger[method](input.level, payload, 42), true);
           assert.equal(input.reads, 1);
           assert.equal(factories, method === 'logLazy' ? 1 : 0);
-          assert.equal(records.length, method === 'isEnabled' ? 0 : 1);
+          assert.equal(records.length, method === 'isLevelEnabled' ? 0 : 1);
           if (records.length) {
             assert.equal(records[0].level, input.level);
             assert.equal(records[0].message, 'local global entry');
@@ -332,18 +346,20 @@ module.exports = function publicContract(label, load) {
         (level) => api.createHandler(() => {}, { level })
       ]) {
         const input = changingLevel(NaN, 350);
+
         assert.throws(() => create(input.level), { name: 'TypeError' });
         assert.equal(input.reads, 1);
       }
     });
 
-    it('configuration and direct records retain valid getter-backed Level identities after one read', function () {
+    it('configuration and direct records retain valid getter-backed LogLevel identities after one read', function () {
       for (const create of [
         (level) => new Logger({ level }).getLevel(),
         (level) => new Logger().setLevel(level).getLevel(),
         (level) => new LogRequest({ level }).level
       ]) {
         const input = changingLevel(350, NaN);
+
         assert.equal(create(input.level), input.level);
         assert.equal(input.reads, 1);
       }
@@ -358,8 +374,10 @@ module.exports = function publicContract(label, load) {
         },
         { level: input.level }
       );
+
       assert.equal(input.reads, 1);
       const logger = new Logger({ handlers: [destination] });
+
       assert.equal(logger.info('below'), true);
       assert.equal(logger.warn('above'), true);
       assert.deepEqual(
@@ -371,7 +389,7 @@ module.exports = function publicContract(label, load) {
 
     it('destination admission compares one captured request severity', function () {
       let reads = 0;
-      const level = Object.create(Level.prototype, {
+      const level = Object.create(LogLevel.prototype, {
         value: {
           get() {
             return ++reads <= 2 ? 350 : NaN;
@@ -386,15 +404,16 @@ module.exports = function publicContract(label, load) {
         },
         { level: 'warn' }
       );
+
       destination(request);
       assert.equal(reads, 2);
       assert.equal(records.length, 0);
     });
 
-    for (const method of ['isEnabled', 'log', 'logLazy']) {
+    for (const method of ['isLevelEnabled', 'log', 'logLazy']) {
       it(method + ' compares one captured configured threshold', function () {
         let reads = 0;
-        const level = Object.create(Level.prototype, {
+        const level = Object.create(LogLevel.prototype, {
           value: {
             get() {
               return ++reads <= 2 ? 350 : NaN;
@@ -403,6 +422,7 @@ module.exports = function publicContract(label, load) {
         });
         const logger = new Logger({ level, handlers: [() => assert.fail('below-threshold severity dispatched')] });
         const payload = method === 'logLazy' ? () => assert.fail('below-threshold factory ran') : 'ignored';
+
         assert.equal(logger[method]('info', payload), false);
         assert.equal(reads, 2);
         assert.equal(logger[method]('error', payload), false);
@@ -411,7 +431,7 @@ module.exports = function publicContract(label, load) {
     }
 
     it('valid inherited levels retain identity through logging and formatting', function () {
-      const level = Object.create(Level(350, 'notice'));
+      const level = Object.create(LogLevel(350, 'notice'));
       const records = [];
       const logger = new Logger({
         formatter: (request) => 'formatted ' + request.message,
@@ -421,6 +441,7 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       assert.equal(logger.log(level, 'eager'), true);
       assert.equal(
         logger.logLazy(level, () => ({ message: 'lazy' })),
@@ -431,7 +452,7 @@ module.exports = function publicContract(label, load) {
     });
 
     it('destination replacement normalizes external numeric and named severities', function () {
-      for (const level of [Level.INFO, 'info', 300, '300', null, undefined]) {
+      for (const level of [LogLevel.INFO, 'info', 300, '300', null, undefined]) {
         let record;
         const destination = api.createHandler(
           (request) => {
@@ -439,8 +460,9 @@ module.exports = function publicContract(label, load) {
           },
           { formatter: () => 'changed' }
         );
-        destination({ level, message: 'original', params: [], timeStamp: 42 });
-        assert.equal(record.level, level == null ? level : Level.INFO);
+
+        destination({ level, message: 'original', params: [], timestamp: 42 });
+        assert.equal(record.level, level == null ? level : LogLevel.INFO);
         assert.equal(record.message, 'changed');
         assert.ok(record instanceof LogRequest);
       }
@@ -451,7 +473,8 @@ module.exports = function publicContract(label, load) {
         const destination = api.createHandler(() => assert.fail('invalid replacement delivered'), {
           formatter: () => 'changed'
         });
-        assert.throws(() => destination({ level, message: 'original', params: [], timeStamp: 42 }), {
+
+        assert.throws(() => destination({ level, message: 'original', params: [], timestamp: 42 }), {
           name: 'TypeError'
         });
       }
@@ -465,10 +488,10 @@ module.exports = function publicContract(label, load) {
         }
       });
       const input = {
-        level: Level.INFO,
+        level: LogLevel.INFO,
         message: 'original',
         params: [],
-        timeStamp: new Date(42),
+        timestamp: new Date(42),
         loggerName: 7,
         context
       };
@@ -479,12 +502,13 @@ module.exports = function publicContract(label, load) {
         },
         { formatter: () => 'formatted' }
       );
+
       destination(input);
       assert(record instanceof LogRequest);
-      assert.equal(record.level, Level.INFO);
+      assert.equal(record.level, LogLevel.INFO);
       assert.equal(record.message, 'formatted');
       assert.equal(record.params, input.params);
-      assert.equal(record.timeStamp, 42);
+      assert.equal(record.timestamp, 42);
       assert.equal(record.loggerName, '7');
       assert.equal(record.context.sequence, 1);
       assert.notEqual(record.context, context);
@@ -502,18 +526,22 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       for (const threshold of values) {
         logger.setLevel(threshold);
         for (const value of values) {
           const expected = threshold !== 0 && value !== 0 && value >= threshold;
-          for (const input of [value, String(value), Level(value, 'custom')]) {
+
+          for (const input of [value, String(value), LogLevel(value, 'custom')]) {
             let calls = 0;
+
             records.length = 0;
-            assert.equal(logger.isEnabled(input), expected);
+            assert.equal(logger.isLevelEnabled(input), expected);
             assert.equal(logger.log(input, 'eager'), expected);
             assert.equal(
               logger.logLazy(input, () => {
                 calls++;
+
                 return { message: 'lazy' };
               }),
               expected
@@ -534,31 +562,35 @@ module.exports = function publicContract(label, load) {
         ['1.7976931348623157e308', Number.MAX_VALUE],
         [' \t+3.00e2\n', 300]
       ]) {
-        assert.equal(Level(text).value, number);
+        assert.equal(LogLevel(text).value, number);
         assert.equal(new Logger({ level: text }).getLevel().value, number === 0 ? 0 : number);
       }
+
       for (const text of ['1.7976931348623159e308', '-1e309', '0x12', '0b10', '0o10', '1_000', '2e', '\u200b300']) {
-        assert.equal(Level.get(text), undefined);
-        assert.equal(Level.above(text), undefined);
-        assert.equal(Level.below(text), undefined);
-        assert.throws(() => Level(text), { name: 'TypeError' });
-        assert.equal(new Logger().isEnabled(text), false);
+        assert.equal(LogLevel.get(text), undefined);
+        assert.equal(LogLevel.above(text), undefined);
+        assert.equal(LogLevel.below(text), undefined);
+        assert.throws(() => LogLevel(text), { name: 'TypeError' });
+        assert.equal(new Logger().isLevelEnabled(text), false);
       }
     });
 
     it('factory reuse, explicit construction and named lookup remain distinct', function () {
-      const custom = Level('350', 'notice');
-      assert.equal(Level(custom), custom);
-      assert.throws(() => new Level(custom), { name: 'TypeError' });
+      const custom = LogLevel('350', 'notice');
+
+      assert.equal(LogLevel(custom), custom);
+      assert.throws(() => new LogLevel(custom), { name: 'TypeError' });
       for (const name of [undefined, null, '']) {
-        const explicit = new Level('300', name);
+        const explicit = new LogLevel('300', name);
+
         assert.equal(explicit.value, 300);
         assert.equal(explicit.name, name);
-        assert.notEqual(explicit, Level.INFO);
-        assert.equal(Level.get(explicit), undefined);
+        assert.notEqual(explicit, LogLevel.INFO);
+        assert.equal(LogLevel.get(explicit), undefined);
       }
-      assert.throws(() => Level('info'), { name: 'TypeError' });
-      assert.equal(Level.get('info'), Level.INFO);
+
+      assert.throws(() => LogLevel('info'), { name: 'TypeError' });
+      assert.equal(LogLevel.get('info'), LogLevel.INFO);
     });
 
     it('arbitrary input objects are rejected without numeric coercion', function () {
@@ -570,11 +602,12 @@ module.exports = function publicContract(label, load) {
           assert.fail('must not invoke valueOf');
         }
       };
-      assert.equal(Level.get(input), undefined);
-      assert.equal(Level.above(input), undefined);
-      assert.equal(Level.below(input), undefined);
-      assert.equal(new Logger().isEnabled(input), false);
-      assert.throws(() => Level(input), { name: 'TypeError' });
+
+      assert.equal(LogLevel.get(input), undefined);
+      assert.equal(LogLevel.above(input), undefined);
+      assert.equal(LogLevel.below(input), undefined);
+      assert.equal(new Logger().isLevelEnabled(input), false);
+      assert.throws(() => LogLevel(input), { name: 'TypeError' });
     });
 
     it('compares numeric string thresholds numerically', function () {
@@ -587,14 +620,15 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       assert.equal(logger.log('1000', 'high'), true);
       assert.equal(logger.log('90', 'low'), false);
       assert.deepEqual(messages, ['high']);
-      assert.equal(logger.getLevel(), Level.ERROR);
+      assert.equal(logger.getLevel(), LogLevel.ERROR);
     });
 
     it('preserves custom level identity and supports neighboring built-in levels', function () {
-      const custom = Level(350, 'notice');
+      const custom = LogLevel(350, 'notice');
       const requests = [];
       const logger = new Logger({
         level: custom,
@@ -604,24 +638,84 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       assert.equal(logger.getLevel(), custom);
       assert.equal(logger.log(custom, 'custom'), true);
       assert.equal(requests[0].level, custom);
-      assert.equal(Level.get(custom), undefined); // get only searches the built-in list.
-      assert.equal(Level.above(custom), Level.WARN);
-      assert.equal(Level.below(custom), Level.INFO);
+      assert.equal(LogLevel.get(custom), undefined); // get only searches the built-in list.
+      assert.equal(LogLevel.above(custom), LogLevel.WARN);
+      assert.equal(LogLevel.below(custom), LogLevel.INFO);
       assert.equal(+custom, 350);
-      assert.equal(Level(custom), custom);
+      assert.equal(LogLevel(custom), custom);
     });
 
-    it('isEnabled only checks severity without invoking callbacks', function () {
+    it('uses the renamed severity query and OFF without a separate enabled state', function () {
+      const fail = () => assert.fail('severity query must not invoke pipeline callbacks');
+      const logger = new Logger({
+        level: LogLevel.WARN,
+        transformers: [fail],
+        filters: [fail],
+        handlers: [fail],
+        formatter: fail
+      });
+
+      assert.equal(api.isEnabled, undefined);
+      assert.equal(logger.isEnabled, undefined);
+      assert.equal(logger.setEnabled, undefined);
+      assert.equal(Object.prototype.hasOwnProperty.call(logger, 'enabled'), false);
+      assert.equal(logger.isLevelEnabled(LogLevel.DEBUG), false);
+      assert.equal(logger.isLevelEnabled(LogLevel.ERROR), true);
+
+      logger.setLevel(LogLevel.OFF);
+      assert.equal(logger.getLevel(), LogLevel.OFF);
+      assert.equal(logger.isLevelEnabled(LogLevel.FATAL), false);
+      assert.equal(logger.fatal('disabled'), false);
+      assert.equal(logger.logLazy(LogLevel.FATAL, fail), false);
+
+      logger.setLevel(LogLevel.WARN);
+      assert.equal(logger.isLevelEnabled(LogLevel.ERROR), true);
+      assert.equal(logger.isLevelEnabled(LogLevel.DEBUG), false);
+      assert.equal(logger.isLevelEnabled(LogLevel.OFF), false);
+    });
+
+    it('named severity queries retain late prototype lookup and the default receiver', function () {
+      const original = Logger.prototype.isLevelEnabled;
+      const query = api.isLevelEnabled;
+      const observed = [];
+
+      defaultLogger.isLevelEnabled = () => assert.fail('own overrides must not replace named dispatch');
+      Logger.prototype.isLevelEnabled = function (level) {
+        observed.push([this, level]);
+
+        return original.call(this, level);
+      };
+
+      try {
+        defaultLogger.setLevel(LogLevel.WARN);
+        assert.equal(query.call({}, LogLevel.ERROR), true);
+        assert.equal(query(LogLevel.DEBUG), false);
+        assert.equal(observed.length, 2);
+        assert.equal(observed[0][0], defaultLogger);
+        assert.equal(observed[0][1], LogLevel.ERROR);
+
+        defaultLogger.setLevel(LogLevel.OFF);
+        assert.equal(query(LogLevel.FATAL), false);
+      } finally {
+        Logger.prototype.isLevelEnabled = original;
+        delete defaultLogger.isLevelEnabled;
+      }
+    });
+
+    it('isLevelEnabled only checks severity without invoking callbacks', function () {
       const fail = () => assert.fail('must not invoke callbacks');
       const logger = new Logger({ level: 'warn', filters: [fail], handlers: [fail], formatter: fail });
-      assert.equal(logger.isEnabled('warn'), true);
-      assert.equal(logger.isEnabled('info'), false);
-      assert.equal(new Logger().isEnabled('info'), true);
-      const check = api.isEnabled;
-      Logger.setLevel('error');
+
+      assert.equal(logger.isLevelEnabled('warn'), true);
+      assert.equal(logger.isLevelEnabled('info'), false);
+      assert.equal(new Logger().isLevelEnabled('info'), true);
+      const check = api.isLevelEnabled;
+
+      defaultLogger.setLevel('error');
       assert.equal(check('error'), true);
       assert.equal(check('warn'), false);
     });
@@ -629,22 +723,26 @@ module.exports = function publicContract(label, load) {
     it('callbacks get a single request and the owning logger as this', function () {
       const seen = [];
       let logger;
+
       function observe(stage, req, args) {
         assert.equal(args.length, 1);
         assert.equal(req instanceof LogRequest, true);
         seen.push(stage);
       }
+
       logger = new Logger({
         filters: [
           function (req) {
             assert.equal(this, logger);
             observe('filter', req, arguments);
+
             return true;
           }
         ],
         formatter: function (req) {
           assert.equal(this, logger);
           observe('formatter', req, arguments);
+
           return req.message;
         },
         handlers: [
@@ -665,6 +763,7 @@ module.exports = function publicContract(label, load) {
         filters: [
           (req) => {
             original = req;
+
             return true;
           }
         ],
@@ -675,12 +774,13 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       logger.warn('hello', param);
       assert.notEqual(formatted, original);
       assert.equal(original.message, 'hello');
       assert.equal(formatted.message, 'warn:hello');
       assert.equal(formatted.level, original.level);
-      assert.equal(formatted.timeStamp, original.timeStamp);
+      assert.equal(formatted.timestamp, original.timestamp);
       assert.equal(formatted.params, original.params);
       assert.equal(formatted.params[0], param);
     });
@@ -696,18 +796,21 @@ module.exports = function publicContract(label, load) {
           const sink = (request) => {
             records.push(request);
           };
+
           const logger = new Logger({
             filters: [
               (request) => {
                 original = request;
                 request.correlationId = 'REQ-42';
                 request[symbol] = metadata;
+
                 return true;
               }
             ],
             formatter: mode === 'global' ? formatter : undefined,
             handlers: [mode === 'local' ? api.createHandler(sink, { formatter }) : sink, sink]
           });
+
           assert.equal(lazy ? logger.logLazy('info', () => ({ message: 'event' })) : logger.info('event'), true);
           assert.equal(records[0].message, 'formatted event');
           assert.equal(records[0].correlationId, 'REQ-42');
@@ -723,6 +826,7 @@ module.exports = function publicContract(label, load) {
           }
         });
       }
+
       it(`${mode} formatting preserves annotation descriptors without invoking getters`, function () {
         let original,
           delivered,
@@ -732,6 +836,7 @@ module.exports = function publicContract(label, load) {
         const sink = (request) => {
           delivered = request;
         };
+
         const logger = new Logger({
           filters: [
             (request) => {
@@ -741,6 +846,7 @@ module.exports = function publicContract(label, load) {
                 derived: {
                   get() {
                     reads++;
+
                     return this.message;
                   },
                   enumerable: true,
@@ -750,12 +856,14 @@ module.exports = function publicContract(label, load) {
                 toString: { value: 'display annotation', enumerable: true, writable: true, configurable: true },
                 [symbol]: { value: 'symbol metadata', enumerable: false, writable: false, configurable: false }
               });
+
               return true;
             }
           ],
           formatter: mode === 'global' ? formatter : undefined,
           handlers: [mode === 'local' ? api.createHandler(sink, { formatter }) : sink]
         });
+
         logger.info('event');
         assert.equal(reads, 0);
         for (const key of ['hidden', 'derived', '__proto__', 'toString', symbol]) {
@@ -764,6 +872,7 @@ module.exports = function publicContract(label, load) {
             Object.getOwnPropertyDescriptor(original, key)
           );
         }
+
         assert.equal(delivered.hidden, 'secret');
         assert.equal(delivered[symbol], 'symbol metadata');
         assert.equal(delivered.derived, 'formatted event');
@@ -779,13 +888,14 @@ module.exports = function publicContract(label, load) {
         message: 'event',
         level: 'info',
         params: [],
-        timeStamp: '1970-01-01T00:00:00.042Z',
+        timestamp: '1970-01-01T00:00:00.042Z',
         loggerName: 42,
         context: { id: 1 },
         correlationId: 'REQ-42',
         [symbol]: 'symbol metadata'
       };
       let delivered;
+
       api.createHandler(
         (record) => {
           delivered = record;
@@ -795,18 +905,20 @@ module.exports = function publicContract(label, load) {
       assert.equal(delivered.correlationId, 'REQ-42');
       assert.equal(delivered[symbol], 'symbol metadata');
       assert.equal(delivered.message, 'formatted');
-      assert.equal(delivered.level, Level.INFO);
+      assert.equal(delivered.level, LogLevel.INFO);
       assert.equal(delivered.params, request.params);
-      assert.equal(delivered.timeStamp, 42);
+      assert.equal(delivered.timestamp, 42);
       assert.equal(delivered.loggerName, '42');
       assert.equal(delivered.context.id, 1);
       assert.equal(Object.isFrozen(delivered.context), true);
       assert.notEqual(delivered.context, request.context);
-      for (const key of ['message', 'level', 'params', 'timeStamp', 'loggerName', 'context']) {
+      for (const key of ['message', 'level', 'params', 'timestamp', 'loggerName', 'context']) {
         const descriptor = Object.getOwnPropertyDescriptor(delivered, key);
+
         assert.equal(descriptor.writable, false);
         assert.equal(descriptor.configurable, false);
       }
+
       assert.equal(request.message, 'event');
       assert.equal(request.level, 'info');
     });
@@ -835,6 +947,7 @@ module.exports = function publicContract(label, load) {
           filters: [
             (req) => {
               input = req;
+
               return true;
             }
           ],
@@ -845,6 +958,7 @@ module.exports = function publicContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.info(message), true);
         assert.equal(output, input);
         assert.equal(Object.is(output.message, message), true);
@@ -853,6 +967,7 @@ module.exports = function publicContract(label, load) {
 
     it('a formatter may deliberately change positive zero to negative zero', function () {
       let output;
+
       new Logger({
         formatter: () => -0,
         handlers: [
@@ -868,9 +983,11 @@ module.exports = function publicContract(label, load) {
       it(`falsy filter ${String(result)} stops the remaining pipeline`, function () {
         const fail = () => assert.fail('must not be invoked');
         const logger = new Logger({ filters: [() => result, fail], formatter: fail, handlers: [fail] });
+
         assert.equal(logger.info('discard'), false);
       });
     }
+
     for (const result of [true, 1, 'yes', {}, [], () => {}]) {
       it(`truthy synchronous filter (${typeof result}) accepts`, function () {
         let count = 0;
@@ -882,6 +999,7 @@ module.exports = function publicContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.info('accepted'), true);
         assert.equal(count, 1);
       });
@@ -893,6 +1011,7 @@ module.exports = function publicContract(label, load) {
         const throwing = () => {
           throw error;
         };
+
         const fail = () => assert.fail('must not run after failure');
         const options =
           stage === 'filter'
@@ -900,6 +1019,7 @@ module.exports = function publicContract(label, load) {
             : stage === 'formatter'
               ? { formatter: throwing, handlers: [fail] }
               : { handlers: [throwing, fail] };
+
         assert.throws(
           () => new Logger(options).info('message'),
           (thrown) => thrown === error
@@ -913,6 +1033,7 @@ module.exports = function publicContract(label, load) {
             : stage === 'formatter'
               ? { formatter: callback }
               : { handlers: [callback] };
+
         assert.throws(() => new Logger(options).info('message'), { name: 'TypeError' });
       });
     }
@@ -923,20 +1044,24 @@ module.exports = function publicContract(label, load) {
         filters: [
           () => {
             calls.push('filter');
+
             return true;
           }
         ],
         formatter: (req) => {
           calls.push('formatter');
+
           return req.message;
         }
       });
+
       assert.equal(logger.info('message'), false);
       assert.deepEqual(calls, ['filter', 'formatter']);
     });
     it('OFF and below-threshold messages never execute callbacks', function () {
       const fail = () => assert.fail('callback should not run');
       const logger = new Logger({ filters: [fail], formatter: fail, handlers: [fail] });
+
       logger.setLevel('off');
       assert.equal(logger.info('message'), false);
       logger.setLevel('warn');
@@ -949,6 +1074,7 @@ module.exports = function publicContract(label, load) {
           const logger = new Logger();
           const seen = [];
           let mutated = false;
+
           function first() {
             seen.push('first');
             if (!mutated) {
@@ -959,16 +1085,22 @@ module.exports = function publicContract(label, load) {
               if (operation === 'append') logger[`add${kind}`](third);
               if (operation === 'remove-readd') logger[`remove${kind}`](second)[`add${kind}`](second);
             }
+
             return true;
           }
+
           function second() {
             seen.push('second');
+
             return true;
           }
+
           function third() {
             seen.push('third');
+
             return true;
           }
+
           logger[`add${kind}`](first)[`add${kind}`](second);
           if (kind === 'Filter') logger.addHandler(() => {});
           assert.equal(logger.info('first event'), true);
@@ -985,6 +1117,7 @@ module.exports = function publicContract(label, load) {
                   : operation === 'append'
                     ? ['first', 'second', 'third']
                     : ['first', 'second'];
+
           assert.deepEqual(seen, expected);
           assert.equal(delivered, !(kind === 'Handler' && operation === 'clear'));
         });
@@ -993,20 +1126,25 @@ module.exports = function publicContract(label, load) {
 
     it('a self-removing filter cannot bypass a following rejection', function () {
       const logger = new Logger({ handlers: [() => assert.fail('must reject')] });
+
       function once() {
         logger.removeFilter(once);
+
         return true;
       }
+
       logger.addFilter(once).addFilter(() => false);
       assert.equal(logger.info('rejected'), false);
     });
     it('a sole self-removing handler still reports delivery', function () {
       const logger = new Logger();
       let count = 0;
+
       function once() {
         count++;
         logger.removeHandler(once);
       }
+
       logger.addHandler(once);
       assert.equal(logger.info('one'), true);
       assert.equal(logger.info('two'), false);
@@ -1023,6 +1161,7 @@ module.exports = function publicContract(label, load) {
               .addHandler((req) => {
                 seen.push('new:' + req.message);
               });
+
             return true;
           }
         ],
@@ -1033,6 +1172,7 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       logger.info('first');
       logger.info('second');
       assert.deepEqual(seen, ['old:old', 'new:new']);
@@ -1044,6 +1184,7 @@ module.exports = function publicContract(label, load) {
           logger.clearHandlers().addHandler(() => {
             seen.push('new');
           });
+
           return req.message;
         },
         handlers: [
@@ -1052,6 +1193,7 @@ module.exports = function publicContract(label, load) {
           }
         ]
       });
+
       logger.info('first');
       logger.info('second');
       assert.deepEqual(seen, ['old', 'new']);
@@ -1059,9 +1201,11 @@ module.exports = function publicContract(label, load) {
     it('reentrant calls use current configuration without altering the outer snapshot', function () {
       const seen = [];
       const logger = new Logger();
+
       function second(req) {
         seen.push('second:' + req.message);
       }
+
       logger
         .addHandler(function (req) {
           seen.push('first:' + req.message);
@@ -1081,6 +1225,7 @@ module.exports = function publicContract(label, load) {
       it(`${kind} duplicates are retained; removal deletes only the first registration`, function () {
         const logger = new Logger();
         const callback = () => true;
+
         logger[`add${kind}`](callback)[`add${kind}`](callback);
         assert.equal(logger[`getAll${kind}s`]().length, 2);
         logger[`remove${kind}`](callback);
@@ -1090,6 +1235,7 @@ module.exports = function publicContract(label, load) {
         const original = () => true;
         const callbacks = [original];
         const logger = new Logger({ [kind.toLowerCase() + 's']: callbacks });
+
         callbacks.length = 0;
         logger[`getAll${kind}s`]().length = 0;
         assert.deepEqual(Array.from(logger[`getAll${kind}s`]()), [original]);
@@ -1104,6 +1250,7 @@ module.exports = function publicContract(label, load) {
     it('copy construction isolates configuration, but callable conversion preserves identity', function () {
       const filter = () => true,
         handler = () => {};
+
       const logger = new Logger({
         name: 'original',
         level: 'warn',
@@ -1112,6 +1259,7 @@ module.exports = function publicContract(label, load) {
         formatter: (req) => req.message
       });
       const copy = new Logger(logger);
+
       assert.notEqual(copy, logger);
       assert.equal(Logger(logger), logger);
       assert.equal(copy.getFormatter(), logger.getFormatter());
@@ -1119,15 +1267,16 @@ module.exports = function publicContract(label, load) {
       assert.deepEqual(Array.from(logger.getAllFilters()), [filter]);
       assert.deepEqual(Array.from(logger.getAllHandlers()), [handler]);
       assert.equal(logger.getName(), 'original');
-      assert.equal(logger.getLevel(), Level.WARN);
+      assert.equal(logger.getLevel(), LogLevel.WARN);
     });
     it('accepts null-prototype options', function () {
       const options = Object.create(null);
+
       options.level = 'warn';
-      assert.equal(new Logger(options).getLevel(), Level.WARN);
+      assert.equal(new Logger(options).getLevel(), LogLevel.WARN);
     });
     it('constructor metadata named constructor does not misclassify plain options', function () {
-      assert.equal(new Logger({ constructor: null, level: 'info' }).getLevel(), Level.INFO);
+      assert.equal(new Logger({ constructor: null, level: 'info' }).getLevel(), LogLevel.INFO);
     });
     for (const invalid of [true, 1, '', [], () => {}, new Date(), new Map(), new (class Options {})()]) {
       it(`rejects non-plain logger configuration (${Object.prototype.toString.call(invalid)})`, function () {
@@ -1139,6 +1288,7 @@ module.exports = function publicContract(label, load) {
       const message = {},
         param = {};
       let captured;
+
       new Logger({
         handlers: [
           (req) => {
@@ -1146,8 +1296,9 @@ module.exports = function publicContract(label, load) {
           }
         ]
       }).info(message, param);
-      for (const key of ['message', 'level', 'params', 'timeStamp']) {
+      for (const key of ['message', 'level', 'params', 'timestamp']) {
         const descriptor = Object.getOwnPropertyDescriptor(captured, key);
+
         assert.equal(descriptor.writable, false);
         assert.equal(descriptor.enumerable, true);
         assert.equal(descriptor.configurable, false);
@@ -1158,6 +1309,7 @@ module.exports = function publicContract(label, load) {
           { name: 'TypeError' }
         );
       }
+
       message.mutable = true;
       param.mutable = true;
       assert.equal(captured.message.mutable, true);

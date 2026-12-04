@@ -18,6 +18,7 @@ for (const Request of [LogRequest, Logs.LogRequest, RequestSubpath]) {
   const madeMessage: string | number | undefined = made.message;
   // @ts-expect-error A payload union cannot silently become any or one branch.
   const onlyString: string | undefined = constructed.message;
+
   // @ts-expect-error Payloads remain typed rather than any.
   made.message?.missingPayloadMethod();
   const parameterRecord = new Request(paramsData);
@@ -35,6 +36,7 @@ for (const Request of [LogRequest, Logs.LogRequest, RequestSubpath]) {
   const envelope: LoggingRequest = complete;
   const completeParams: number[] | string[] = complete.params;
   const completeMessage: number | string | undefined = factoryComplete.message;
+
   createMemoryHandler()(complete);
   consoleHandler(factoryComplete);
   const nullable = new Request(nullableData);
@@ -43,6 +45,7 @@ for (const Request of [LogRequest, Logs.LogRequest, RequestSubpath]) {
   const nullableMessage: string | number | undefined = nullable.message;
   const partialMessage: string | number | boolean | undefined = partial.message;
   const optionalParameters: number[] | undefined = optionalParams.params;
+
   // @ts-expect-error A nullable input can still create an incomplete record.
   createMemoryHandler()(nullable);
   // @ts-expect-error Partial union branches do not guarantee a complete envelope.
@@ -52,17 +55,20 @@ for (const Request of [LogRequest, Logs.LogRequest, RequestSubpath]) {
   const explicit = new Request<string | number, number[] | string[]>({ message: 42 });
   const explicitMessage: string | number | undefined = explicit.message;
   const explicitParams: number[] | string[] | undefined = explicit.params;
+
   // @ts-expect-error Explicit payload types continue validating their inputs.
   new Request<string, number[]>({ message: 42 });
   const explicitFactory = Request<string | number, number[] | string[]>(messageData);
   const factoryMessageUnion: string | number | undefined = explicitFactory.message;
+
   // @ts-expect-error Invalid fields in either union branch must remain rejected.
   new Request(Math.random() ? { message: 'valid' } : { level: false });
   // @ts-expect-error Factory validation still rejects invalid timestamp types.
-  Request(Math.random() ? { message: 'valid' } : { timeStamp: false });
+  Request(Math.random() ? { message: 'valid' } : { timestamp: false });
   // @ts-expect-error Complete-envelope refinement preserves readonly fields.
   complete.params = [];
   const widened: LogRequestData<string | number, number[] | string[]> = completeData;
+
   // @ts-expect-error Widened optional data must not acquire envelope guarantees.
   consoleHandler(new Request(widened));
   void [constructedMessage, madeMessage, parameters, factoryParameters, objectMessage, factoryMessage];
@@ -81,9 +87,11 @@ export function constructSourceUnion() {
 class UnionRequest extends LogRequest<string | number, number[] | string[]> {
   getMessage() {
     const message: string | number | undefined = this.message;
+
     return message;
   }
 }
 new UnionRequest(messageData).getMessage();
 const mapped: LogRequest[] = [messageData].map(LogRequest);
+
 void mapped;

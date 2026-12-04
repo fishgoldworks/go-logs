@@ -2,26 +2,25 @@
   "name": "go-logs",
   "version": "2.0.0",
   "private": true,
-  "description": "A lightweight configurable logger with message filtering, formatting and handling.",
+  "description": "Log application events with severity filtering, context and custom handlers.",
   "license": "MIT",
-  "author": "Michael Ko",
-  "email": "koyote130708@gmail.com",
+  "author": {
+    "name": "fishgoldworks",
+    "url": "https://github.com/fishgoldworks"
+  },
   "keywords": [
     "log",
     "logger",
     "logging",
     "log levels"
   ],
-  "homepage": "https://github.com/koyote130708/go-logs",
+  "homepage": "https://github.com/fishgoldworks/go-logs",
   "repository": {
     "type": "git",
-    "url": "https://github.com/koyote130708/go-logs.git"
+    "url": "https://github.com/fishgoldworks/go-logs.git"
   },
   "bugs": {
-    "url": "https://github.com/koyote130708/go-logs/issues"
-  },
-  "engines": {
-    "node": ">=8.0.0"
+    "url": "https://github.com/fishgoldworks/go-logs/issues"
   },
   "main": "index.js",
   "types": "index.d.ts",
@@ -31,18 +30,18 @@
     "pack:package": "node scripts/pack-package.js",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
-    "format": "prettier . --write",
+    "format": "node scripts/format.mjs",
     "format:check": "prettier . --check",
     "test": "node scripts/test.js",
-    "test:docs": "node scripts/docs.js --check && node --test scripts/test-docs.js test/readme-examples.test.js",
+    "test:docs": "node scripts/docs.js --check && node scripts/lib/check-library-readme.cjs --repository . && node --test scripts/test-docs.js scripts/test-readme-api-mentions.js test/readme-examples.test.js",
     "test:types": "node scripts/test-types.js",
     "test:build": "node --test scripts/test-build.js",
-    "test:tooling": "node --test scripts/test-tooling.js",
+    "test:tooling": "node --test eslint.config.test.mjs scripts/test-tooling.js scripts/test-coverage.js scripts/test-compiler.js",
     "test:artifacts": "node scripts/test-artifacts.js",
     "test:package": "node scripts/test-package.js",
     "test:release": "node --test scripts/test-release.js",
     "test:browser": "node scripts/test-browser.js",
-    "coverage": "npm test -- --experimental-test-coverage --test-coverage-include=src/** --test-coverage-include=index.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100",
+    "coverage": "npm test -- --experimental-test-coverage --test-coverage-include=src/** --test-coverage-include=index.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-exclude=src/**/temp/** --test-coverage-exclude=src/**/.tmp/** --test-reporter=spec --test-reporter=./scripts/coverage-reporter.js --test-reporter-destination=stdout --test-reporter-destination=stdout",
     "verify": "npm run lint && npm run format:check && node scripts/verify.js",
     "verify:all": "npm run lint && npm run format:check && node scripts/verify.js --browser",
     "benchmark": "node scripts/benchmark.js",
@@ -50,17 +49,21 @@
     "prepack": "node scripts/root-package-guard.js",
     "prepublishOnly": "node scripts/root-package-guard.js"
   },
-  "dependencies": {
-    "go-constant": "1.1.0"
-  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "5.10.0",
     "eslint": "10.11.0",
+    "eslint-plugin-jsdoc": "63.3.3",
     "globals": "16.5.0",
+    "playwright": "1.57.0",
     "prettier": "3.9.6",
     "terser": "5.51.2",
     "typescript": "5.8.3",
     "typescript-eslint": "8.70.1",
     "webpack": "5.111.1"
+  },
+  "overrides": {
+    "fast-uri": "3.1.9",
+    "minimatch": "11.0.1"
   }
 }

@@ -1,4 +1,5 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { describe, it, beforeEach } = require('node:test');
@@ -7,6 +8,7 @@ const { describe, it, beforeEach } = require('node:test');
 module.exports = function finalReviewContract(label, load) {
   describe(label, () => {
     let api, environment;
+
     beforeEach(() => {
       ({ api, environment } = load());
     });
@@ -19,12 +21,16 @@ module.exports = function finalReviewContract(label, load) {
         let calls = 0;
         const callback = () => {
           calls++;
+
           return true;
         };
+
         const entries = [callback, callback];
+
         Object.defineProperty(entries, 0, {
           get() {
             entries.length = 1;
+
             return callback;
           }
         });
@@ -36,20 +42,27 @@ module.exports = function finalReviewContract(label, load) {
         const events = [];
         const first = () => {
           events.push('first');
+
           return true;
         };
+
         const late = () => {
           events.push('late');
+
           return true;
         };
+
         const entries = [first];
+
         Object.defineProperty(entries, 0, {
           get() {
             entries.push(late);
+
             return first;
           }
         });
         const logger = new api.Logger({ [key]: entries });
+
         assert.deepEqual(Array.from(logger[getter]()), [first]);
         if (kind === 'Filter') logger.addHandler(() => {});
         assert.equal(logger.info('accepted'), true);
@@ -63,10 +76,12 @@ module.exports = function finalReviewContract(label, load) {
         const entries = new Proxy([first, second], {
           get(target, property, receiver) {
             if (property === 'length') return ++lengthReads === 1 ? 2 : 1;
+
             return Reflect.get(target, property, receiver);
           }
         });
         const logger = new api.Logger({ [key]: entries });
+
         assert.deepEqual(Array.from(logger[getter]()), [first, second]);
         assert.equal(lengthReads, 1);
         if (kind === 'Filter') logger.addHandler(() => {});
@@ -75,15 +90,18 @@ module.exports = function finalReviewContract(label, load) {
 
       it(`invalid proxy ${key} lengths fail before reading entries`, () => {
         const invalidLengths = [undefined, null, true, '2', NaN, Infinity, -1, 1.5, 4294967296, 1n, Symbol('length')];
+
         for (const length of invalidLengths) {
           let entryReads = 0;
           const entries = new Proxy([() => true], {
             get(target, property, receiver) {
               if (property === 'length') return length;
               if (property === '0') entryReads++;
+
               return Reflect.get(target, property, receiver);
             }
           });
+
           assert.throws(() => new api.Logger({ [key]: entries }), { name: 'TypeError' });
           assert.equal(entryReads, 0);
         }
@@ -94,31 +112,39 @@ module.exports = function finalReviewContract(label, load) {
         const events = [];
         const first = () => {
           events.push('first');
+
           return true;
         };
+
         const original = () => assert.fail('replaced entry must not be registered');
         const replacement = () => {
           events.push('replacement');
+
           return true;
         };
+
         let second = original;
         const entries = [first, original];
+
         Object.defineProperties(entries, {
           0: {
             get() {
               reads.push(0);
               second = replacement;
+
               return first;
             }
           },
           1: {
             get() {
               reads.push(1);
+
               return second;
             }
           }
         });
         const logger = new api.Logger({ [key]: entries });
+
         assert.deepEqual(reads, [0, 1]);
         assert.deepEqual(events, []);
         assert.deepEqual(Array.from(logger[getter]()), [first, replacement]);
@@ -131,6 +157,7 @@ module.exports = function finalReviewContract(label, load) {
       it(`${key} entry errors propagate and prevent later option evaluation`, () => {
         const error = new Error('entry getter');
         const entries = [() => true, () => true];
+
         Object.defineProperty(entries, 1, {
           get() {
             throw error;
@@ -142,6 +169,7 @@ module.exports = function finalReviewContract(label, load) {
             return assert.fail('construction must stop at the callback error');
           }
         };
+
         assert.throws(
           () => new api.Logger(options),
           (thrown) => thrown === error
@@ -153,9 +181,12 @@ module.exports = function finalReviewContract(label, load) {
         const events = [];
         const callback = () => {
           events.push('outer');
+
           return true;
         };
+
         const entries = [callback];
+
         Object.defineProperty(entries, 0, {
           get() {
             nested = new api.Logger({
@@ -165,10 +196,12 @@ module.exports = function finalReviewContract(label, load) {
                 }
               ]
             });
+
             return callback;
           }
         });
         const logger = new api.Logger({ [key]: entries });
+
         if (kind === 'Filter') logger.addHandler(() => {});
         assert.equal(logger.info('accepted'), true);
         assert.equal(nested.info('accepted'), true);
@@ -179,55 +212,63 @@ module.exports = function finalReviewContract(label, load) {
 
     it('a genuine Date with an own display tag is a valid timestamp', () => {
       const date = new Date(1234);
+
       Object.defineProperty(date, Symbol.toStringTag, { value: 'RecordedDate' });
-      assert.equal(new api.LogRequest({ timeStamp: date }).timeStamp, 1234);
+      assert.equal(new api.LogRequest({ timestamp: date }).timestamp, 1234);
     });
     it('tagged Date timestamps are accepted across realms', () => {
       const date = vm.runInNewContext(`
         Object.defineProperty(new Date(5678), Symbol.toStringTag, { value: 'ForeignDate' })
       `);
-      assert.equal(new api.LogRequest({ timeStamp: date }).timeStamp, 5678);
+
+      assert.equal(new api.LogRequest({ timestamp: date }).timestamp, 5678);
     });
     it('Date subclasses with an inherited display tag preserve their time value', () => {
       class AuditDate extends Date {}
       Object.defineProperty(AuditDate.prototype, Symbol.toStringTag, { value: 'AuditDate' });
-      assert.equal(new api.LogRequest({ timeStamp: new AuditDate(9012) }).timeStamp, 9012);
+      assert.equal(new api.LogRequest({ timestamp: new AuditDate(9012) }).timestamp, 9012);
     });
     it('timestamp validation does not let a display-tag getter mutate the date', () => {
       const date = new Date(42);
       let reads = 0;
+
       Object.defineProperty(date, Symbol.toStringTag, {
         get() {
           reads++;
           date.setTime(99);
+
           return 'Date';
         }
       });
-      assert.equal(new api.LogRequest({ timeStamp: date }).timeStamp, 42);
+      assert.equal(new api.LogRequest({ timestamp: date }).timestamp, 42);
       assert.equal(reads, 0);
       assert.equal(Date.prototype.getTime.call(date), 42);
     });
     it('a throwing display-tag getter is not consulted for a genuine Date', () => {
       const date = new Date(100);
+
       Object.defineProperty(date, Symbol.toStringTag, {
         get() {
           throw Error('display hook must not run');
         }
       });
-      assert.equal(new api.LogRequest({ timeStamp: date }).timeStamp, 100);
+      assert.equal(new api.LogRequest({ timestamp: date }).timestamp, 100);
     });
     it('invalid tagged Dates fail with RangeError before fields are installed', () => {
       const date = new Date(NaN);
+
       Object.defineProperty(date, Symbol.toStringTag, { value: 'AuditDate' });
       const receiver = Object.create(api.LogRequest.prototype);
+
       assert.throws(
-        () => api.LogRequest.call(receiver, { message: 'not installed', timeStamp: date }),
+        () => api.LogRequest.call(receiver, { message: 'not installed', timestamp: date }),
         (error) => error.name === 'RangeError'
       );
       assert.deepEqual(Reflect.ownKeys(receiver), []);
     });
     it('Date-looking objects and proxies are not genuine Date timestamps', () => {
       const revoked = Proxy.revocable(new Date(1), {});
+
       revoked.revoke();
       const unsupported = [
         { [Symbol.toStringTag]: 'Date', getTime: () => 1 },
@@ -235,15 +276,17 @@ module.exports = function finalReviewContract(label, load) {
         new Proxy(new Date(1), {}),
         revoked.proxy
       ];
+
       for (const value of unsupported) {
         assert.throws(
-          () => new api.LogRequest({ timeStamp: value }),
+          () => new api.LogRequest({ timestamp: value }),
           (error) => error.name === 'TypeError'
         );
       }
     });
     it('Date extraction ignores overridden instance conversion methods', () => {
       const date = new Date(2468);
+
       for (const key of ['getTime', 'valueOf', 'toString', Symbol.toPrimitive]) {
         Object.defineProperty(date, key, {
           get() {
@@ -251,11 +294,12 @@ module.exports = function finalReviewContract(label, load) {
           }
         });
       }
-      assert.equal(new api.LogRequest({ timeStamp: date }).timeStamp, 2468);
+
+      assert.equal(new api.LogRequest({ timestamp: date }).timestamp, 2468);
     });
     it('finite numeric timestamps are not date-clipped or rounded', () => {
       for (const value of [-0, 0, -1.25, Number.MIN_VALUE, 8640000000000001, -Number.MAX_VALUE, Number.MAX_VALUE]) {
-        assert.equal(Object.is(new api.LogRequest({ timeStamp: value }).timeStamp, value), true);
+        assert.equal(Object.is(new api.LogRequest({ timestamp: value }).timestamp, value), true);
       }
     });
     it('external frozen contexts are captured per construction while owned snapshots are reused', () => {
@@ -267,9 +311,10 @@ module.exports = function finalReviewContract(label, load) {
           return ++reads;
         }
       });
-      const first = new api.LogRequest({ context: external, timeStamp: 0 });
-      const second = new api.LogRequest({ context: external, timeStamp: 0 });
+      const first = new api.LogRequest({ context: external, timestamp: 0 });
+      const second = new api.LogRequest({ context: external, timestamp: 0 });
       const copy = new api.LogRequest(first);
+
       assert.equal(reads, 2);
       assert.equal(first.context.sequence, 1);
       assert.equal(second.context.sequence, 2);
@@ -286,11 +331,13 @@ module.exports = function finalReviewContract(label, load) {
       const context = {
         get [Symbol.toStringTag]() {
           reads++;
+
           return 'TraceContext';
         }
       };
-      const request = new api.LogRequest({ context, timeStamp: 0 });
+      const request = new api.LogRequest({ context, timestamp: 0 });
       const copy = new api.LogRequest(request);
+
       assert.equal(reads, 1);
       assert.equal(copy.context, request.context);
       assert.deepEqual(Object.getOwnPropertyDescriptor(copy.context, Symbol.toStringTag), {
@@ -304,10 +351,10 @@ module.exports = function finalReviewContract(label, load) {
       const params = { nested: { id: 1 } };
       const symbol = Symbol('trace');
       const original = new api.LogRequest({
-        level: api.Level.WARN,
+        level: api.LogLevel.WARN,
         message: 'original',
         params,
-        timeStamp: null,
+        timestamp: null,
         loggerName: 'direct',
         context: { [symbol]: 42 }
       });
@@ -318,6 +365,7 @@ module.exports = function finalReviewContract(label, load) {
         },
         { formatter: (request) => 'formatted ' + request.message }
       );
+
       destination(original);
       destination(original);
       assert.equal(original.message, 'original');
@@ -326,18 +374,20 @@ module.exports = function finalReviewContract(label, load) {
         assert.notEqual(request, original);
         assert.equal(request.message, 'formatted original');
         assert.equal(request.level, original.level);
-        assert.equal(request.timeStamp, null);
+        assert.equal(request.timestamp, null);
         assert.equal(request.params, params);
         assert.equal(request.loggerName, original.loggerName);
         assert.equal(request.context, original.context);
         assert.equal(request.context[symbol], 42);
         for (const key of Object.keys(original)) {
           const descriptor = Object.getOwnPropertyDescriptor(request, key);
+
           assert.equal(descriptor.enumerable, true);
           assert.equal(descriptor.writable, false);
           assert.equal(descriptor.configurable, false);
         }
       }
+
       params.nested.id = 2;
       assert.equal(records[0].params.nested.id, 2);
     });
@@ -359,21 +409,25 @@ module.exports = function finalReviewContract(label, load) {
           }
         };
         const logger = new api.Logger(options);
+
         assert.equal(reads, 1);
         assert.equal(logger.warn('message'), true);
         if (key === 'name') assert.equal(record.loggerName, 'first');
-        if (key === 'level') assert.equal(logger.getLevel(), api.Level.WARN);
+        if (key === 'level') assert.equal(logger.getLevel(), api.LogLevel.WARN);
         if (key === 'formatter') assert.equal(record.message, 'first');
       });
     }
+
     it('reads each plain logger option once in deterministic order', () => {
       const reads = [];
       const options = {};
       const values = { filters: [], handlers: [], context: {}, name: 'orders', level: 'info', formatter: null };
+
       for (const key of Object.keys(values))
         Object.defineProperty(options, key, {
           get() {
             reads.push(key);
+
             return values[key];
           }
         });
@@ -387,42 +441,50 @@ module.exports = function finalReviewContract(label, load) {
         const options = {
           get [key]() {
             if (++calls > 1) throw Error('second read');
+
             return value;
           }
         };
+
         assert.doesNotThrow(() => new api.Logger(options));
         assert.equal(calls, 1);
       });
     }
+
     for (const configurable of [false, true]) {
       it(`initializing an existing receiver makes writable fields readonly (configurable=${configurable})`, () => {
         const target = Object.create(api.LogRequest.prototype);
         const data = {
           message: 'new',
-          level: api.Level.WARN,
+          level: api.LogLevel.WARN,
           params: [],
-          timeStamp: 42,
+          timestamp: 42,
           loggerName: 'orders',
           context: { id: 1 }
         };
+
         for (const key of Object.keys(data))
           Object.defineProperty(target, key, { value: 'old', writable: true, enumerable: true, configurable });
         api.LogRequest.call(target, data);
         for (const key of Object.keys(data)) {
           const descriptor = Object.getOwnPropertyDescriptor(target, key);
+
           assert.equal(descriptor.writable, false, key);
           assert.equal(descriptor.configurable, false, key);
           assert.equal(descriptor.enumerable, true, key);
         }
+
         assert.equal(target.message, 'new');
         assert.equal(target.context.id, 1);
         assert(Object.isExtensible(target));
       });
     }
+
     it('cannot overwrite an already immutable receiver with a different message', () => {
-      const target = new api.LogRequest({ message: 'old', timeStamp: 42 });
+      const target = new api.LogRequest({ message: 'old', timestamp: 42 });
+
       assert.throws(
-        () => api.LogRequest.call(target, { message: 'new', timeStamp: 42 }),
+        () => api.LogRequest.call(target, { message: 'new', timestamp: 42 }),
         (e) => e.name === 'TypeError'
       );
       assert.equal(target.message, 'old');
@@ -437,10 +499,12 @@ module.exports = function finalReviewContract(label, load) {
           get warn() {
             selectedReads++;
             environment.console = { log: () => assert.fail('replacement console used') };
+
             return undefined;
           },
           get log() {
             fallbackReads++;
+
             return function (...args) {
               assert.equal(this, target);
               calls.push(args);
@@ -449,13 +513,16 @@ module.exports = function finalReviewContract(label, load) {
         };
         const message = { text: 'retry' };
         const parameter = { attempt: 2 };
+
         try {
           environment.console = target;
           const logger = new api.Logger({ handlers: [api.consoleHandler] });
+
           assert.equal(logger.warn(message, parameter, undefined), true);
         } finally {
           environment.console = old;
         }
+
         assert.equal(selectedReads, 1);
         assert.equal(fallbackReads, 1);
         assert.deepEqual(calls, [[message, parameter, undefined]]);
@@ -468,6 +535,7 @@ module.exports = function finalReviewContract(label, load) {
           const old = environment.console;
           const error = new Error(method + ' accessor');
           const target = { log: () => assert.fail('output after lookup failure') };
+
           Object.defineProperty(target, method, {
             get() {
               throw error;
@@ -478,6 +546,7 @@ module.exports = function finalReviewContract(label, load) {
             const logger = new api.Logger({
               handlers: [api.consoleHandler, () => assert.fail('dispatch continued after lookup failure')]
             });
+
             assert.throws(
               () => logger.warn('entry'),
               (thrown) => thrown === error
@@ -493,9 +562,11 @@ module.exports = function finalReviewContract(label, load) {
         const fail = () => assert.fail('payload inspected without an output function');
         const params = new Proxy([], { get: fail });
         const message = { toString: fail };
+
         try {
           environment.console = { warn: null, log: 1 };
           const logger = new api.Logger({ handlers: [api.consoleHandler] });
+
           assert.equal(
             logger.logLazy('warn', () => ({ message, params })),
             true
@@ -510,6 +581,7 @@ module.exports = function finalReviewContract(label, load) {
         const error = new Error('parameter read');
         let reads = 0;
         const params = [];
+
         Object.defineProperty(params, 0, {
           get() {
             reads++;
@@ -521,6 +593,7 @@ module.exports = function finalReviewContract(label, load) {
           const logger = new api.Logger({
             handlers: [api.consoleHandler, () => assert.fail('later handler ran')]
           });
+
           assert.throws(
             () => logger.logLazy('info', () => ({ message: 'entry', params })),
             (thrown) => thrown === error
@@ -528,6 +601,7 @@ module.exports = function finalReviewContract(label, load) {
         } finally {
           environment.console = old;
         }
+
         assert.equal(reads, 1);
       });
 
@@ -540,20 +614,24 @@ module.exports = function finalReviewContract(label, load) {
         };
         let outputs = 0;
         let later = 0;
+
         try {
           environment.console = {
             info() {
               outputs++;
+
               return result;
             }
           };
           const logger = new api.Logger({
             handlers: [api.consoleHandler, () => later++]
           });
+
           assert.equal(logger.info('entry'), true);
         } finally {
           environment.console = old;
         }
+
         assert.equal(outputs, 1);
         assert.equal(later, 1);
       });
@@ -573,11 +651,13 @@ module.exports = function finalReviewContract(label, load) {
               assert.equal(this, expectedOwner);
               events.push(['filter', this.getName()]);
               assert.equal(request.loggerName, this.getName());
+
               return true;
             },
             formatter: function (request) {
               assert.equal(this, expectedOwner);
               events.push(['formatter', this.getName()]);
+
               return request.context.id + ':' + request.message;
             }
           }
@@ -585,6 +665,7 @@ module.exports = function finalReviewContract(label, load) {
         const first = new api.Logger({ name: 'first', context: { id: 1 }, handlers: [wrapped] });
         const second = new api.Logger({ name: 'second', context: { id: 2 }, handlers: [wrapped] });
         const parameter = {};
+
         expectedOwner = first;
         assert.equal(first.info('a', parameter), true);
         expectedOwner = second;
@@ -613,8 +694,8 @@ module.exports = function finalReviewContract(label, load) {
         assert.equal(records[0].context, records[2].context);
         assert.notEqual(records[0].context, records[1].context);
         for (const record of records) assert.equal(record.params[0], parameter);
-        assert.equal(records[0].level, api.Level.INFO);
-        assert.equal(records[1].level, api.Level.WARN);
+        assert.equal(records[0].level, api.LogLevel.INFO);
+        assert.equal(records[1].level, api.LogLevel.WARN);
       });
 
       it('local severity or filter rejection never stops the remaining destinations', () => {
@@ -624,6 +705,7 @@ module.exports = function finalReviewContract(label, load) {
             level: severityRejected ? 'error' : 'info',
             filter: () => {
               events.push('filter');
+
               return false;
             },
             formatter: () => assert.fail('rejected destination formatted')
@@ -631,6 +713,7 @@ module.exports = function finalReviewContract(label, load) {
           const logger = new api.Logger({
             handlers: [() => events.push('before'), wrapped, () => events.push('after')]
           });
+
           assert.equal(logger.info('entry'), true);
           assert.deepEqual(events, severityRejected ? ['before', 'after'] : ['before', 'filter', 'after']);
         }
@@ -654,9 +737,11 @@ module.exports = function finalReviewContract(label, load) {
             filter: () => result,
             formatter: (request) => {
               events.push('formatter');
+
               return request.message;
             }
           });
+
           assert.equal(new api.Logger({ handlers: [wrapped] }).info('entry'), true);
           assert.deepEqual(events, accepted ? ['formatter', 'handler'] : []);
         }
@@ -673,12 +758,13 @@ module.exports = function finalReviewContract(label, load) {
               (request) => records.push(request)
             ]
           });
+
           assert.equal(logger.warn('original', { id: 1 }), true);
           assert.equal(records.length, 2);
           assert.equal(records[0].message, message);
           assert.equal(records[1].message, 'original');
           assert.notEqual(records[0], records[1]);
-          for (const key of ['level', 'params', 'timeStamp', 'loggerName', 'context']) {
+          for (const key of ['level', 'params', 'timestamp', 'loggerName', 'context']) {
             assert.equal(records[0][key], records[1][key]);
           }
         }
@@ -690,6 +776,7 @@ module.exports = function finalReviewContract(label, load) {
           reads++;
           assert.fail('read options after an earlier validation failure');
         };
+
         assert.throws(
           () =>
             api.createHandler(null, {
@@ -724,17 +811,21 @@ module.exports = function finalReviewContract(label, load) {
         const wrapper = api.createHandler(() => events.push('handler'), {
           get level() {
             events.push('level');
+
             return 'info';
           },
           get filter() {
             events.push('filter option');
+
             return () => true;
           },
           get formatter() {
             events.push('formatter option');
+
             return (request) => request.message;
           }
         });
+
         assert.deepEqual(events, ['level', 'filter option', 'formatter option']);
         assert.equal(new api.Logger({ handlers: [wrapper] }).info('entry'), true);
         assert.deepEqual(events, ['level', 'filter option', 'formatter option', 'handler']);
@@ -748,17 +839,20 @@ module.exports = function finalReviewContract(label, load) {
       const target = {
         get warn() {
           if (++reads !== 1) return undefined;
+
           return function (...args) {
             observed = [this, ...args];
           };
         }
       };
+
       environment.console = target;
       try {
         api.consoleHandler(new api.LogRequest({ level: 'warn', message: 'warning', params: [42] }));
       } finally {
         environment.console = old;
       }
+
       assert.equal(reads, 1);
       assert.deepEqual(observed, [target, 'warning', 42]);
     });
@@ -769,33 +863,39 @@ module.exports = function finalReviewContract(label, load) {
       const target = {
         get info() {
           environment.console = replacement;
+
           return function () {
             receiver = this;
           };
         }
       };
+
       environment.console = target;
       try {
         api.consoleHandler(new api.LogRequest({ level: 'info', message: 'entry', params: [] }));
       } finally {
         environment.console = old;
       }
+
       assert.equal(receiver, target);
     });
     it('fallback console.log access is not repeated for an unknown custom name', () => {
       const old = environment.console;
       let reads = 0;
+
       environment.console = {
         get log() {
           reads++;
+
           return undefined;
         }
       };
       try {
-        api.consoleHandler(new api.LogRequest({ level: api.Level(350, 'notice'), message: 'entry', params: [] }));
+        api.consoleHandler(new api.LogRequest({ level: api.LogLevel(350, 'notice'), message: 'entry', params: [] }));
       } finally {
         environment.console = old;
       }
+
       assert.equal(reads, 1);
     });
     for (const location of ['filter', 'formatter', 'handler', 'factory', 'wrapped-handler']) {
@@ -806,6 +906,7 @@ module.exports = function finalReviewContract(label, load) {
         const result = {
           get then() {
             reads++;
+
             return function (resolve) {
               calls++;
               receiver = this;
@@ -814,6 +915,7 @@ module.exports = function finalReviewContract(label, load) {
           }
         };
         const logger = new api.Logger({ handlers: [() => {}] });
+
         if (location === 'filter') logger.addFilter(() => result);
         if (location === 'formatter') logger.setFormatter(() => result);
         if (location === 'handler') logger.addHandler(() => result);
@@ -828,6 +930,7 @@ module.exports = function finalReviewContract(label, load) {
         assert.equal(receiver, result);
       });
     }
+
     for (const location of [
       'filter',
       'formatter',
@@ -846,6 +949,7 @@ module.exports = function finalReviewContract(label, load) {
         const nested = {
           get then() {
             nestedReads++;
+
             return (resolve) => {
               nestedCalls++;
               resolve('unused');
@@ -863,7 +967,9 @@ module.exports = function finalReviewContract(label, load) {
         const later = () => {
           laterCalls++;
         };
+
         const logger = new api.Logger({ handlers: [later] });
+
         if (location === 'filter') logger.addFilter(callback);
         if (location === 'formatter') logger.setFormatter(callback);
         if (location === 'handler') logger.clearHandlers().addHandler(callback).addHandler(later);
@@ -871,8 +977,10 @@ module.exports = function finalReviewContract(label, load) {
           const stage = location.slice('wrapped-'.length);
           const handler = stage === 'handler' ? callback : later;
           const options = stage === 'handler' ? {} : { [stage]: callback };
+
           logger.clearHandlers().addHandler(api.createHandler(handler, options)).addHandler(later);
         }
+
         assert.throws(() => (location === 'factory' ? logger.logLazy('info', callback) : logger.info('entry')), {
           name: 'TypeError'
         });
@@ -893,9 +1001,11 @@ module.exports = function finalReviewContract(label, load) {
           calls = 0,
           receiver;
         const result = kind === 'function' ? () => assert.fail('function body is data') : {};
+
         Object.defineProperty(result, 'then', {
           get() {
             reads++;
+
             return function (resolve) {
               calls++;
               receiver = this;
@@ -906,6 +1016,7 @@ module.exports = function finalReviewContract(label, load) {
           }
         });
         const logger = new api.Logger({ handlers: [() => result] });
+
         assert.throws(() => logger.info('entry'), { name: 'TypeError' });
         assert.equal(reads, 1);
         assert.equal(calls, 0);
@@ -922,6 +1033,7 @@ module.exports = function finalReviewContract(label, load) {
       const result = {
         get then() {
           reads++;
+
           return (resolve) => {
             calls++;
             resolve(42);
@@ -929,6 +1041,7 @@ module.exports = function finalReviewContract(label, load) {
         }
       };
       const logger = new api.Logger({ handlers: [() => result] });
+
       assert.throws(() => logger.info('one'), { name: 'TypeError' });
       assert.throws(() => logger.info('two'), { name: 'TypeError' });
       assert.equal(calls, 0);
@@ -951,6 +1064,7 @@ module.exports = function finalReviewContract(label, load) {
           then(resolve, reject) {
             calls++;
             const settle = { resolve, reject };
+
             settle[first](payload);
             resolve(payload);
             reject(payload);
@@ -958,6 +1072,7 @@ module.exports = function finalReviewContract(label, load) {
           }
         };
         const logger = new api.Logger({ handlers: [() => result] });
+
         assert.throws(() => logger.info('entry'), { name: 'TypeError' });
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(calls, 1);
@@ -970,6 +1085,7 @@ module.exports = function finalReviewContract(label, load) {
         setImmediate(() => reject(new Error('delayed unsupported callback')));
       });
       const logger = new api.Logger({ handlers: [() => result] });
+
       assert.throws(() => logger.info('entry'), { name: 'TypeError' });
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
@@ -982,12 +1098,14 @@ module.exports = function finalReviewContract(label, load) {
         const later = () => {
           laterCalls++;
         };
+
         const result = {
           get then() {
             throw error;
           }
         };
         const logger = new api.Logger({ handlers: [later] });
+
         if (stage === 'formatter') logger.setFormatter(() => result);
         else
           logger
@@ -1018,9 +1136,11 @@ module.exports = function finalReviewContract(label, load) {
             .setFormatter((request) => 'new:' + request.message)
             .addHandler((request) => seen.push([request.loggerName, request.message]));
           logger.info('nested');
+
           return undefined;
         }
       };
+
       logger.addFilter(() => result);
       assert.equal(logger.info('entry'), true);
       assert.deepEqual(seen, [
@@ -1034,15 +1154,18 @@ module.exports = function finalReviewContract(label, load) {
       const value = {
         get then() {
           reads++;
+
           return 42;
         }
       };
       const logger = new api.Logger({ handlers: [() => value] });
+
       assert.equal(logger.info('message'), true);
       assert.equal(reads, 1);
     });
     it('an ignored rejected native promise does not produce an unhandled rejection', async () => {
       const logger = new api.Logger({ handlers: [() => Promise.reject(Error('unsupported async'))] });
+
       assert.throws(
         () => logger.info('entry'),
         (e) => e.name === 'TypeError'
@@ -1051,14 +1174,18 @@ module.exports = function finalReviewContract(label, load) {
     });
     it('thenable observation invokes the captured function even if its .call property is overridden', async () => {
       let calls = 0;
+
       function then(resolve) {
         calls++;
         resolve();
       }
+
       then.call = () => {
         throw Error('must use the actual function');
       };
+
       const logger = new api.Logger({ handlers: [() => ({ then })] });
+
       assert.throws(
         () => logger.info('entry'),
         (e) => e.name === 'TypeError'
@@ -1078,6 +1205,7 @@ module.exports = function finalReviewContract(label, load) {
           })
         ]
       });
+
       assert.throws(
         () => logger.info('entry'),
         (e) => e.name === 'TypeError'
@@ -1087,9 +1215,10 @@ module.exports = function finalReviewContract(label, load) {
     });
     it('invalid input does not partially lock an existing receiver', () => {
       const target = Object.create(api.LogRequest.prototype);
+
       target.message = 'original';
       assert.throws(
-        () => api.LogRequest.call(target, { message: 'new', timeStamp: Infinity }),
+        () => api.LogRequest.call(target, { message: 'new', timestamp: Infinity }),
         (e) => e.name === 'RangeError'
       );
       assert.equal(target.message, 'original');
@@ -1098,6 +1227,7 @@ module.exports = function finalReviewContract(label, load) {
     it('a selected console function error propagates unchanged and stops later handlers', () => {
       const error = new Error('console output failed'),
         old = environment.console;
+
       environment.console = {
         error() {
           throw error;
@@ -1105,6 +1235,7 @@ module.exports = function finalReviewContract(label, load) {
       };
       try {
         const logger = new api.Logger({ handlers: [api.consoleHandler, () => assert.fail('must stop dispatch')] });
+
         assert.throws(
           () => logger.error('entry'),
           (e) => e === error
@@ -1116,34 +1247,43 @@ module.exports = function finalReviewContract(label, load) {
     it('an OFF wrapper does not inspect the request or invoke any callbacks', () => {
       const fail = () => assert.fail('disabled destination evaluated a callback');
       const wrapper = api.createHandler(fail, { level: 'off', filter: fail, formatter: fail });
+
       assert.equal(wrapper(new Proxy({}, { get: fail })), undefined);
     });
     for (const result of [false, 0, 'ignored', null, undefined, {}]) {
       it(`an unconfigured wrapper discards a synchronous ${String(result)} return`, () => {
         const wrapped = api.createHandler(() => result);
+
         assert.equal(wrapped(new api.LogRequest({ level: 'info', params: [] })), undefined);
       });
     }
+
     for (const capacity of [1, 2, 3, 8, 31, 256]) {
       it(`history snapshots match an array oracle at every wrap position, capacity ${capacity}`, () => {
         const history = api.createMemoryHandler({ capacity }),
           oracle = [];
+
         for (let i = 0; i < capacity * 3 + 5; i++) {
-          const record = new api.LogRequest({ message: i, level: 'info', params: [], timeStamp: i });
+          const record = new api.LogRequest({ message: i, level: 'info', params: [], timestamp: i });
+
           history(record);
           oracle.push(record);
           if (oracle.length > capacity) oracle.shift();
           const snapshot = history.getRecords();
+
           assert.deepEqual(Array.from(snapshot), oracle);
           snapshot.reverse();
           assert.deepEqual(Array.from(history.getRecords()), oracle);
         }
+
         const previous = history.getRecords();
+
         history.clear();
         assert.equal(history.getRecords().length, 0);
         assert.equal(previous.length, capacity);
       });
     }
+
     for (const input of [
       '300',
       ' 300 ',
@@ -1161,9 +1301,11 @@ module.exports = function finalReviewContract(label, load) {
     ]) {
       it(`preserves level resolution and enabled/log agreement for ${JSON.stringify(input)}`, () => {
         const logger = new api.Logger({ level: -1000, handlers: [() => {}] });
-        assert.equal(logger.log(input, 'entry'), logger.isEnabled(input));
-        const builtin = api.Level.get(input);
-        if (Number(input) === 300) assert.equal(builtin, api.Level.INFO);
+
+        assert.equal(logger.log(input, 'entry'), logger.isLevelEnabled(input));
+        const builtin = api.LogLevel.get(input);
+
+        if (Number(input) === 300) assert.equal(builtin, api.LogLevel.INFO);
         else assert.equal(builtin, undefined);
       });
     }

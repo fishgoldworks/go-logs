@@ -1,4 +1,5 @@
 import {
+  defaultLogger,
   Logger,
   LogRequest,
   LoggingRequest,
@@ -23,19 +24,25 @@ const logger = new Logger({ name: 'orders', context: operation, handlers: [conso
 const contextual: Logger = logger.withContext(operation);
 const factory: LogFactory = function () {
   const owner: Logger = this;
+
   void owner;
+
   return { message: 'data', params: [42] };
 };
+
 const result: boolean = contextual.logLazy('debug', factory);
-Logger.logLazy('info', () => ({ message: [1, 2] }));
+
+defaultLogger.logLazy('info', () => ({ message: [1, 2] }));
 logLazy('info', () => ({ message: () => 42 }));
-const staticContext: Logger = Logger.withContext({ source: 'static' });
+const defaultContext: Logger = defaultLogger.withContext({ source: 'default' });
+
 logger.addHandler(
   createHandler(
     function (request) {
       const owner: Logger = this;
       const context: LogContext | undefined = request.context;
       const name: string | undefined = request.loggerName;
+
       void [owner, context, name];
     },
     {
@@ -46,13 +53,16 @@ logger.addHandler(
   )
 );
 const records: LoggingRequest[] = history.getRecords();
+
 history.clear();
 const direct = new LogRequest({ context: operation, loggerName: 42 });
 const directContext: LogContext | undefined = direct.context;
+
 if (direct.context) {
   // @ts-expect-error Bound context is shallow readonly.
   direct.context.operationId = 'changed';
 }
+
 // @ts-expect-error Event metadata cannot be replaced.
 direct.loggerName = 'changed';
 // @ts-expect-error Event context cannot be replaced.
@@ -74,19 +84,23 @@ logger.clone();
 // @ts-expect-error Destination filters receive requests, not string messages.
 createHandler(consoleHandler, { filter: (message: string) => message.length > 0 });
 const subHistory = MemorySubpath();
+
 new Logger({ handlers: [ConsoleSubpath, HandlerSubpath(subHistory, { level: 'error' })] });
-void [staticContext, result, records, directContext];
+void [defaultContext, result, records, directContext];
 
 // inference must work inside inline factories, not only explicitly typed LogFactory values.
-for (const invoke of [logger.logLazy.bind(logger), Logger.logLazy, logLazy]) {
+for (const invoke of [logger.logLazy.bind(logger), defaultLogger.logLazy.bind(defaultLogger), logLazy]) {
   const accepted = invoke('info', function () {
     const owner: Logger = this;
+
     owner.setName('inferred receiver');
     // @ts-expect-error An inferred logger receiver is not any.
     this.missingLoggerMethod();
+
     return { message: { id: 42 }, params: [owner.getName()] };
   });
   const outcome: boolean = accepted;
+
   void outcome;
   // @ts-expect-error Lazy logging is synchronous, not a Promise-returning operation.
   accepted.then(() => {});
@@ -98,6 +112,7 @@ for (const makeHandler of [createHandler, HandlerSubpath]) {
     function (request) {
       const owner: Logger = this;
       const entry: LoggingRequest = request;
+
       void [owner, entry];
       // @ts-expect-error Inline handler receiver must not be inferred as any.
       this.missingLoggerMethod();
@@ -107,26 +122,32 @@ for (const makeHandler of [createHandler, HandlerSubpath]) {
     {
       filter: function (request) {
         const owner: Logger = this;
+
         void owner;
         // @ts-expect-error Inline filter receiver must not be inferred as any.
         this.missingLoggerMethod();
+
         return request.level.value >= 400;
       },
       formatter: function (request) {
         const owner: Logger = this;
+
         void owner;
         // @ts-expect-error Inline formatter receiver must not be inferred as any.
         this.missingLoggerMethod();
+
         return request.message;
       }
     }
   );
+
   logger.addHandler(wrapped);
   // @ts-expect-error Returned handlers require a logging record.
   wrapped.call(logger, 'not a record');
   if (records[0]) {
     const outcome = wrapped.call(logger, records[0]);
     const ignored: void = outcome;
+
     void ignored;
     // @ts-expect-error A controlled handler does not return a Promise or a delivery boolean.
     outcome.then(() => {});
@@ -137,9 +158,11 @@ for (const makeHandler of [createHandler, HandlerSubpath]) {
 for (const makeMemory of [createMemoryHandler, MemorySubpath]) {
   const memory = makeMemory({ capacity: 2 });
   const { getRecords, clear } = memory;
+
   logger.addHandler(function (request) {
     const stored = memory(request);
     const ignored: void = stored;
+
     void ignored;
     // @ts-expect-error Storage is synchronous and returns no result, not any.
     stored.then(() => {});
@@ -148,6 +171,7 @@ for (const makeMemory of [createMemoryHandler, MemorySubpath]) {
   const entries: LoggingRequest[] = snapshot;
   const cleared = clear();
   const ignored: void = cleared;
+
   void [entries, ignored];
   // @ts-expect-error A snapshot is an array, not any or a Promise.
   snapshot.then(() => {});

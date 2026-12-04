@@ -28,6 +28,7 @@
       if (!value) throw Error(message || 'Assertion failed');
     }
     async function test(name, fn) {
+      document.getElementById('result').dataset.current = name;
       try {
         await fn();
         results.push({ name, passed: true });
@@ -35,10 +36,16 @@
         results.push({ name, passed: false, error: String(error.stack || error) });
       }
     }
-    function iframeApi(bundle, mode, scenario) {
-      return new Promise((resolve, reject) => {
-        const frame = document.createElement('iframe');
+    async function iframeApi(bundle, mode, scenario, capabilitySource = window.__goLogsCapabilitySource) {
+      const frame = document.createElement('iframe');
+      // Wait for the initial document before installing capabilities or loading scripts.
+      // Firefox can otherwise replace that document and discard its pending script load.
+      await new Promise((resolve) => {
+        frame.addEventListener('load', resolve, { once: true });
+        frame.src = 'about:blank';
         document.body.append(frame);
+      });
+      return new Promise((resolve, reject) => {
         const win = frame.contentWindow;
         // Uncaught errors and rejection events stay in their owning realm.
         // Register before evaluating the bundle to include initialisation failures.
@@ -54,7 +61,7 @@
         }
         let capabilityContract, capabilityState;
         if (scenario) {
-          capabilityContract = win.eval('(' + window.__goLogsCapabilitySource + ')()');
+          capabilityContract = win.eval('(' + capabilitySource + ')()');
           capabilityState = capabilityContract.configure(win, scenario);
         }
         const script = win.document.createElement('script');
@@ -70,10 +77,10 @@
               mode === 'commonjs'
                 ? win.module.exports
                 : mode === 'exports-only'
-                  ? win.exports.Logs
+                  ? win.exports.goLogs
                   : mode === 'amd'
                     ? win.amdResult
-                    : win.Logs
+                    : win.goLogs
           });
         if (window.__goLogsSources) {
           try {
@@ -146,6 +153,19 @@
           });
         }
       }
+      const asyncCases = window.eval('(' + window.__goLogsAsyncCapabilitySource + ')()').cases;
+      for (const scenario of asyncCases) {
+        for (const mode of ['global', 'commonjs', 'amd', 'exports-only']) {
+          await test(`${bundle} ${mode} async before-load ${scenario.name}`, async () => {
+            const loaded = await iframeApi(bundle, mode, scenario, window.__goLogsAsyncCapabilitySource);
+            try {
+              loaded.capabilityContract.check(loaded.api, loaded.win, loaded.capabilityState);
+            } finally {
+              loaded.frame.remove();
+            }
+          });
+        }
+      }
       for (const mode of ['global', 'commonjs', 'amd', 'exports-only']) {
         await test(`${bundle} ${mode} loading`, async () => {
           const { api } = await iframeApi(bundle, mode);
@@ -163,6 +183,202 @@
         });
       }
       const { api, win } = await iframeApi(bundle, 'global');
+      await test(`${bundle} async FIFO capacity prefix failure and close`, async () => {
+        let release;
+        const blocked = new Promise((resolve) => {
+          release = resolve;
+        });
+        const calls = [];
+        const reason = { destination: 'unavailable' };
+        const delivery = api.createAsyncDelivery(
+          (output) => {
+            calls.push(output);
+            if (output === 'B') return Promise.reject(reason);
+            if (output === 'C') return blocked;
+            return false;
+          },
+          { capacity: 3 }
+        );
+        const { consume, drain, close } = delivery;
+        consume('A');
+        const a = drain();
+        consume('B');
+        const b = drain();
+        consume('C');
+        assert(calls.length === 0, 'Sender ran inline');
+        let error;
+        try {
+          consume('overflow');
+        } catch (caught) {
+          error = caught;
+        }
+        assert(error && error.code === 'GO_LOGS_ASYNC_DELIVERY_FULL');
+        assert((await a).accepted === 1 && (await a).failed === 0);
+        const prefix = await b;
+        assert(prefix.accepted === 2 && prefix.succeeded === 1 && prefix.failed === 1);
+        assert(prefix.lastFailure.sequence === 2 && prefix.lastFailure.reason === reason);
+        assert(Object.isFrozen(prefix) && Object.isFrozen(prefix.lastFailure) && !Object.isFrozen(reason));
+        const pending = drain();
+        for (let i = 0; i < 1000; i++) assert(drain() === pending, 'Unbounded barrier allocation');
+        const closing = close();
+        assert(close() === closing);
+        try {
+          consume('closed');
+        } catch (caught) {
+          error = caught;
+        }
+        assert(error.code === 'GO_LOGS_ASYNC_DELIVERY_CLOSED');
+        release();
+        const final = await closing;
+        assert(final.accepted === 3 && final.succeeded === 2 && final.failed === 1);
+        assert(calls.join(',') === 'A,B,C');
+        assert((await drain()).accepted === 3 && prefix.accepted === 2);
+      });
+      await test(`${bundle} native rejected results avoid duplicate constructor/species access`, async () => {
+        const NativePromise = api.createAsyncDelivery(() => {}).close().constructor;
+        for (const rejected of [false, true]) {
+          for (const pattern of ['persistent', 'once']) {
+            const reason = {};
+            let reads = 0;
+            const calls = [];
+            const delivery = api.createAsyncDelivery((output) => {
+              calls.push(output);
+              if (output !== 'first') return undefined;
+              const value = rejected ? NativePromise.reject(reason) : NativePromise.resolve();
+              Object.defineProperty(value, 'constructor', {
+                get() {
+                  if (++reads === 1 || (pattern === 'once' && reads !== 2)) return NativePromise;
+                  throw Error('avoidable constructor read');
+                }
+              });
+              return value;
+            });
+            delivery.consume('first');
+            delivery.consume('later');
+            const report = await delivery.close();
+            assert(report.accepted === 2 && report.failed === (rejected ? 1 : 0));
+            assert(report.succeeded === (rejected ? 1 : 2) && calls.join(',') === 'first,later');
+            if (rejected) assert(report.lastFailure.reason === reason && report.lastFailure.sequence === 1);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+      });
+      await test(`${bundle} recovered pending result retains FIFO capacity and barriers`, async () => {
+        const NativePromise = api.createAsyncDelivery(() => {}).close().constructor;
+        let release,
+          reads = 0;
+        const error = {};
+        const pending = new NativePromise((resolve) => {
+          release = resolve;
+        });
+        Object.defineProperty(pending, 'constructor', {
+          get() {
+            if (++reads === 1) throw error;
+            return NativePromise;
+          }
+        });
+        const calls = [];
+        const delivery = api.createAsyncDelivery(
+          (value) => {
+            calls.push(value);
+            return value === 'first' ? pending : undefined;
+          },
+          { capacity: 2 }
+        );
+        delivery.consume('first');
+        const prefix = delivery.drain();
+        let drained = false;
+        prefix.then(() => {
+          drained = true;
+        });
+        delivery.consume('later');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert(calls.join(',') === 'first' && !drained);
+        let full;
+        try {
+          delivery.consume('overflow');
+        } catch (caught) {
+          full = caught;
+        }
+        assert(full && full.code === 'GO_LOGS_ASYNC_DELIVERY_FULL');
+        const closing = delivery.close();
+        release();
+        assert((await prefix).lastFailure.reason === error);
+        const final = await closing;
+        assert(
+          final.accepted === 2 && final.failed === 1 && final.succeeded === 1 && calls.join(',') === 'first,later'
+        );
+      });
+      await test(`${bundle} observable Promise subclasses and foreign rejections`, async () => {
+        class Subclass extends win.Promise {}
+        for (const Constructor of [Promise, Subclass]) {
+          const reason = {};
+          const delivery = api.createAsyncDelivery((value) =>
+            value === 'bad' ? Constructor.reject(reason) : Constructor.resolve()
+          );
+          delivery.consume('bad');
+          delivery.consume('later');
+          const report = await delivery.close();
+          assert(
+            report.accepted === 2 &&
+              report.failed === 1 &&
+              report.succeeded === 1 &&
+              report.lastFailure.reason === reason
+          );
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      });
+      await test(`${bundle} async opaque HTMLDDA output and sender-result assimilation`, async () => {
+        const output = win.document.all;
+        let received,
+          reads = 0;
+        const descriptor = Object.getOwnPropertyDescriptor(output, 'then');
+        try {
+          Object.defineProperty(output, 'then', {
+            configurable: true,
+            get() {
+              reads++;
+              return (resolve) => resolve(false);
+            }
+          });
+          const payload = api.createAsyncDelivery((value) => {
+            received = value;
+          });
+          payload.consume(output);
+          assert((await payload.close()).succeeded === 1 && received === output && reads === 0);
+          const result = api.createAsyncDelivery(() => output);
+          result.consume('result');
+          assert((await result.close()).succeeded === 1 && reads === 1);
+        } finally {
+          if (descriptor) Object.defineProperty(output, 'then', descriptor);
+          else delete output.then;
+        }
+      });
+      await test(`${bundle} async contextual shared producer snapshot`, async () => {
+        const sent = [];
+        const delivery = api.createAsyncDelivery((line) => {
+          sent.push(JSON.parse(line));
+        });
+        const handler = api.createOutputHandler(
+          (record) => JSON.stringify({ message: record.message, id: record.context.id }),
+          { consume: delivery.consume }
+        );
+        const root = new api.Logger({ handlers: [handler] });
+        const child = root.withContext({ id: 'R1' });
+        const copy = new api.Logger(child);
+        assert(child.info('one') === true && copy.info('two') === true && sent.length === 0);
+        child.removeHandler(handler);
+        assert(copy.info('three') === true);
+        const report = await delivery.close();
+        assert(report.succeeded === 3 && sent.every((item) => item.id === 'R1'));
+        let error;
+        try {
+          copy.info('closed');
+        } catch (caught) {
+          error = caught;
+        }
+        assert(error && error.code === 'GO_LOGS_ASYNC_DELIVERY_CLOSED');
+      });
       await testWindowErrors(win, bundle + ' iframe');
       await test(`${bundle} iframe rejection monitoring`, async () => {
         // A native iframe Promise reports to its own window, not its parent.
@@ -201,14 +417,113 @@
         await new Promise((resolve) => setTimeout(resolve, 20));
         assert(!unexpected.includes(sentinel), 'Handled rejection was reported as unhandled');
       });
+      await test(`${bundle} record/output pipeline preserves local isolation and timestamp schema`, () => {
+        const history = api.createMemoryHandler();
+        let output, local;
+        const logger = new api.Logger({
+          transformers: [(r) => Object.assign({}, r, { message: 'global' })],
+          handlers: [
+            history,
+            api.createOutputHandler((r) => r.message, {
+              transformers: [(r) => Object.assign({}, r, { message: 'local', context: null })],
+              consume: (value, r) => {
+                output = value;
+                local = r;
+              }
+            })
+          ]
+        });
+        assert(logger.info('private') === true);
+        assert(output === 'local' && history.getRecords()[0].message === 'global');
+        assert(local.timestamp === history.getRecords()[0].timestamp && typeof local.timestamp === 'number');
+        assert(!Object.prototype.hasOwnProperty.call(local, 'timeStamp'));
+        let reads = 0;
+        const data = Object.defineProperty({ timestamp: 1 }, 'timeStamp', {
+          get() {
+            reads++;
+            throw Error('old getter');
+          }
+        });
+        let rejected = false;
+        try {
+          api.LogRequest(data);
+        } catch (error) {
+          rejected = error.name === 'TypeError';
+        }
+        assert(rejected && reads === 0);
+      });
+      for (const stage of ['transformer', 'filter', 'formatter', 'consume']) {
+        await test(`${bundle} observes rejected asynchronous ${stage} once`, async () => {
+          let reads = 0,
+            observed = 0;
+          const result = {
+            get then() {
+              reads++;
+              return function (resolve) {
+                observed++;
+                resolve();
+              };
+            }
+          };
+          const asyncResult = () => result;
+          const output = api.createOutputHandler(stage === 'formatter' ? asyncResult : (r) => r, {
+            transformers: [stage === 'transformer' ? asyncResult : (r) => r],
+            filter: stage === 'filter' ? asyncResult : () => true,
+            consume: stage === 'consume' ? asyncResult : () => {}
+          });
+          const logger = new api.Logger({ handlers: [output] });
+          let rejected = false;
+          try {
+            logger.info('x');
+          } catch (error) {
+            rejected = error.name === 'TypeError';
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          assert(rejected && reads === 1 && observed === 1);
+        });
+      }
       await test(`${bundle} detached facade`, () => {
         let record;
-        api.Logger.clearHandlers().addHandler((r) => {
+        api.defaultLogger.clearHandlers().addHandler((r) => {
           record = r;
         });
         const log = api.info;
         assert(log('detached'));
         assert(record.message === 'detached');
+      });
+      await test(`${bundle} explicit default access preserves prototype dispatch`, () => {
+        assert(api.defaultLogger instanceof api.Logger);
+        assert(api.getDefaultLogger === undefined);
+        assert(Object.keys(api.Logger).length === 0);
+        assert(typeof api.LogLevel === 'function' && api.LogLevel.INFO.value === 300);
+        assert(!Object.prototype.hasOwnProperty.call(api, 'Level'));
+        assert(!Object.prototype.hasOwnProperty.call(api.Logger, 'Level'));
+        assert(!Object.prototype.hasOwnProperty.call(api.Logger, 'LogLevel'));
+        assert(api.Logger.info === undefined && api.Logger.getDefault === undefined);
+        const owner = api.defaultLogger;
+        assert(api.defaultLogger === owner);
+        const original = api.Logger.prototype.info;
+        let receiver;
+        owner.info = () => {
+          throw Error('own override must be bypassed');
+        };
+        api.Logger.prototype.info = function (message) {
+          receiver = this;
+          return message;
+        };
+        try {
+          const info = api.info;
+          assert(info.call({}, 'patched') === 'patched');
+          assert(receiver === owner);
+        } finally {
+          api.Logger.prototype.info = original;
+          delete owner.info;
+        }
+        owner.clearHandlers().addHandler(function () {
+          receiver = this;
+        });
+        assert(api.info('callback receiver') === true);
+        assert(receiver === owner);
       });
       await test(`${bundle} lazy gating and one factory invocation`, () => {
         const records = [];
@@ -304,7 +619,7 @@
             }
           ]
         }).info('entry');
-        for (const key of ['message', 'level', 'params', 'timeStamp']) {
+        for (const key of ['message', 'level', 'params', 'timestamp']) {
           const d = Object.getOwnPropertyDescriptor(record, key);
           assert(!d.writable && !d.configurable && d.enumerable);
         }
@@ -315,7 +630,7 @@
       await test(`${bundle} existing receiver fields become readonly`, () => {
         const target = Object.create(api.LogRequest.prototype);
         target.message = 'old';
-        api.LogRequest.call(target, { message: 'new', timeStamp: 42 });
+        api.LogRequest.call(target, { message: 'new', timestamp: 42 });
         const descriptor = Object.getOwnPropertyDescriptor(target, 'message');
         assert(target.message === 'new' && !descriptor.writable && !descriptor.configurable);
       });
@@ -327,7 +642,7 @@
             return 'warn';
           }
         });
-        assert(reads === 1 && logger.getLevel() === api.Level.WARN);
+        assert(reads === 1 && logger.getLevel() === api.LogLevel.WARN);
       });
       await test(`${bundle} console accessor receiver`, () => {
         const old = win.console;
@@ -392,15 +707,19 @@
       }
 
       await test(`${bundle} timestamp and numeric levels across realms`, () => {
-        const request = new api.LogRequest({ level: '3.5e2', timeStamp: new Date(42) });
-        assert(request.level.value === 350 && request.timeStamp === 42);
-        assert(api.Level.get('300') === api.Level.INFO);
+        const request = new api.LogRequest({ level: '3.5e2', timestamp: new Date(42) });
+        assert(request.level.value === 350 && request.timestamp === 42);
+        assert(api.LogLevel.get('300') === api.LogLevel.INFO);
         const logger = new api.Logger({ level: '500', handlers: [() => {}] });
-        assert(!logger.isEnabled('90') && logger.isEnabled('1000'));
+        assert(!logger.isLevelEnabled('90') && logger.isLevelEnabled('1000'));
       });
       await test(`${bundle} HTMLDDA payload and ordinary callback results retain identity`, () => {
         const value = win.document.all;
-        assert(typeof value === 'undefined' && value !== undefined, 'Expected a native HTMLDDA value');
+        // WebKit applies HTMLDDA's legacy behavior in its owning realm.
+        const nativeType = win.Function('value', 'return typeof value;');
+        const nativeTruthiness = win.Function('value', 'return Boolean(value);');
+        assert(nativeType(value) === 'undefined' && value !== undefined, 'Expected a native HTMLDDA value');
+        assert(nativeTruthiness(value) === false, 'The owning realm sees a falsy HTMLDDA value');
         const memory = api.createMemoryHandler();
         const logger = new api.Logger({ handlers: [memory, () => value] });
         assert(logger.info(value, value));
@@ -411,6 +730,10 @@
         assert(memory.getRecords()[1].message === value);
         logger.setFormatter(null).addFilter(() => value);
         assert(logger.info('falsy filter') === false);
+        // A foreign host value must follow the library realm's native truthiness.
+        const foreign = document.all;
+        logger.clearFilters().addFilter(() => foreign);
+        assert(logger.info('foreign filter') === nativeTruthiness(foreign));
       });
       for (const scope of ['logger', 'destination']) {
         for (const role of scope === 'logger'

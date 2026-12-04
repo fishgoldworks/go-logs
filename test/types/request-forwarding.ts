@@ -7,6 +7,7 @@ export function forward<Message, Params, Args extends [data?: LogRequestData<Mes
 ) {
   return LogRequest<Message, Params, Args>(...args);
 }
+
 export function forwardDefault<
   Message,
   Params,
@@ -14,6 +15,7 @@ export function forwardDefault<
 >(...args: Args) {
   return Logs.LogRequest<Message, Params, Args>(...args);
 }
+
 export function forwardFocused<
   Message,
   Params,
@@ -21,12 +23,14 @@ export function forwardFocused<
 >(...args: Args) {
   return RequestSubpath<Message, Params, Args>(...args);
 }
+
 const input = { level: 'info', message: 'forwarded', params: [1] };
 const request: LoggingRequest = forward(input);
 const precise = forwardDefault(input);
 const payload: string | undefined = precise.message;
 const params: number[] = precise.params;
 const focused: LoggingRequest = forwardFocused(input);
+
 forward();
 forward(undefined);
 forward(null);
@@ -35,6 +39,7 @@ const optionalArgs: [data?: typeof input] = Math.random() ? [input] : [];
 const optional = forward(...optionalArgs);
 // @ts-expect-error Forwarding an optional tuple cannot promise a complete record.
 const incomplete: LoggingRequest = optional;
+
 // @ts-expect-error Invalid forwarded fields must still be rejected.
 forward({ level: false });
 void [request, payload, params, focused, incomplete];

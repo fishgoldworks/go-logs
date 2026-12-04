@@ -1,4 +1,5 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
@@ -11,6 +12,7 @@ for (const entry of [
     test(`${entry} forwards lazy parameter elements without reading concat spreadability (${spreadable})`, () => {
       const { Logger, consoleHandler } = require(entry);
       const params = [1, undefined, 2];
+
       Object.defineProperty(
         params,
         Symbol.isConcatSpreadable,
@@ -26,6 +28,7 @@ for (const entry of [
       params[Symbol.iterator] = function* () {
         yield 'unexpected iterator value';
       };
+
       const original = global.console;
       const calls = [];
       const sink = {
@@ -34,6 +37,7 @@ for (const entry of [
           calls.push(args);
         }
       };
+
       try {
         global.console = sink;
         assert.equal(
@@ -43,6 +47,7 @@ for (const entry of [
       } finally {
         global.console = original;
       }
+
       assert.deepEqual(calls, [['message', 1, undefined, 2]]);
     });
   }

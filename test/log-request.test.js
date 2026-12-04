@@ -4,7 +4,7 @@ var assert = require('node:assert/strict');
 var { describe: suite, it: test } = require('node:test');
 
 var LogRequest = require('../src/LogRequest');
-var Level = require('../src/Level');
+var LogLevel = require('../src/LogLevel');
 
 suite('LogRequest', function () {
   var req, props;
@@ -35,10 +35,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -67,10 +67,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -99,10 +99,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -131,15 +131,15 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
-    test('level only - Level object', function () {
-      req = new LogRequest({ level: Level.DEBUG });
+    test('level only - LogLevel object', function () {
+      req = new LogRequest({ level: LogLevel.DEBUG });
       props = Object.getOwnPropertyDescriptors(req);
 
       assert.deepEqual(props.message, {
@@ -150,7 +150,7 @@ suite('LogRequest', function () {
       });
 
       assert.deepEqual(props.level, {
-        value: Level.DEBUG,
+        value: LogLevel.DEBUG,
         writable: false,
         enumerable: true,
         configurable: false
@@ -163,10 +163,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -182,7 +182,7 @@ suite('LogRequest', function () {
       });
 
       assert.deepEqual(props.level, {
-        value: Level.INFO,
+        value: LogLevel.INFO,
         writable: false,
         enumerable: true,
         configurable: false
@@ -195,10 +195,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -227,10 +227,10 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
@@ -259,15 +259,15 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.equal(typeof props.timeStamp.value, 'number');
-      assert.equal(props.timeStamp.writable, false);
-      assert.equal(props.timeStamp.enumerable, true);
-      assert.equal(props.timeStamp.configurable, false);
+      assert.equal(typeof props.timestamp.value, 'number');
+      assert.equal(props.timestamp.writable, false);
+      assert.equal(props.timestamp.enumerable, true);
+      assert.equal(props.timestamp.configurable, false);
       assert.equal(Object.keys(props).length, 4);
     });
 
     test('timestamp only - number', function () {
-      req = new LogRequest({ timeStamp: 987654321 });
+      req = new LogRequest({ timestamp: 987654321 });
       props = Object.getOwnPropertyDescriptors(req);
 
       assert.deepEqual(props.message, {
@@ -291,7 +291,7 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.deepEqual(props.timeStamp, {
+      assert.deepEqual(props.timestamp, {
         value: 987654321,
         writable: false,
         enumerable: true,
@@ -302,7 +302,7 @@ suite('LogRequest', function () {
     });
 
     test('timestamp only - string', function () {
-      req = new LogRequest({ timeStamp: '1999-01-01T00:00:00' });
+      req = new LogRequest({ timestamp: '1999-01-01T00:00:00' });
       props = Object.getOwnPropertyDescriptors(req);
 
       assert.deepEqual(props.message, {
@@ -326,7 +326,7 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.deepEqual(props.timeStamp, {
+      assert.deepEqual(props.timestamp, {
         value: new Date('1999-01-01T00:00:00').getTime(),
         writable: false,
         enumerable: true,
@@ -337,7 +337,7 @@ suite('LogRequest', function () {
     });
 
     test('timestamp only - Date object', function () {
-      req = new LogRequest({ timeStamp: new Date('1999-01-01T00:00:00') });
+      req = new LogRequest({ timestamp: new Date('1999-01-01T00:00:00') });
       props = Object.getOwnPropertyDescriptors(req);
 
       assert.deepEqual(props.message, {
@@ -361,7 +361,7 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.deepEqual(props.timeStamp, {
+      assert.deepEqual(props.timestamp, {
         value: new Date('1999-01-01T00:00:00').getTime(),
         writable: false,
         enumerable: true,
@@ -376,7 +376,7 @@ suite('LogRequest', function () {
         message: 'Hello, World!',
         level: 'info',
         params: ['abc', 123],
-        timeStamp: '1999-01-01T00:00:00'
+        timestamp: '1999-01-01T00:00:00'
       });
       props = Object.getOwnPropertyDescriptors(req);
 
@@ -388,7 +388,7 @@ suite('LogRequest', function () {
       });
 
       assert.deepEqual(props.level, {
-        value: Level.INFO,
+        value: LogLevel.INFO,
         writable: false,
         enumerable: true,
         configurable: false
@@ -401,7 +401,7 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.deepEqual(props.timeStamp, {
+      assert.deepEqual(props.timestamp, {
         value: new Date('1999-01-01T00:00:00').getTime(),
         writable: false,
         enumerable: true,
@@ -416,7 +416,7 @@ suite('LogRequest', function () {
         message: 'Hello, World!',
         level: 'info',
         params: ['abc', 123],
-        timeStamp: '1999-01-01T00:00:00'
+        timestamp: '1999-01-01T00:00:00'
       });
 
       assert(req instanceof LogRequest);
@@ -431,7 +431,7 @@ suite('LogRequest', function () {
       });
 
       assert.deepEqual(props.level, {
-        value: Level.INFO,
+        value: LogLevel.INFO,
         writable: false,
         enumerable: true,
         configurable: false
@@ -444,7 +444,7 @@ suite('LogRequest', function () {
         configurable: false
       });
 
-      assert.deepEqual(props.timeStamp, {
+      assert.deepEqual(props.timestamp, {
         value: new Date('1999-01-01T00:00:00').getTime(),
         writable: false,
         enumerable: true,

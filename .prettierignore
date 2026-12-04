@@ -9,6 +9,7 @@ node_modules/
 
 # Build staging and temporary files
 .tmp/
+temp/
 /*.tmp
 /.build-backup-*/
 /.build-stage-*/
@@ -19,11 +20,15 @@ node_modules/
 # Lockfiles
 /package-lock.json
 
-# Historical records and third-party material
+# Historical records and licence
 /CHANGELOG.md
 /LICENSE.md
-/THIRD-PARTY-NOTICES.txt
 
 # Editor and operating-system files
 .DS_Store
 /nbproject/
+
+# Externally owned and historical material
+/vendor/
+/reviews/*.md
+/docs/superpowers/

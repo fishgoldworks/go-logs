@@ -1,4 +1,5 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
@@ -33,11 +34,14 @@ test('absence checks detect an eager optional-global dereference', function () {
 
 test('absence checks detect a lost method fallback independently of the global guard', function () {
   let changed = false;
+
   assert.throws(function () {
     capabilities.check(root, { file: 'index.js' }, { missing: ['info'] }, function (filename, source) {
       if (filename !== path.join(root, 'src/consoleHandler.js')) return source;
       const replacement = source.replace(/const output = [^;]+;/, 'const output = selected;');
+
       changed = replacement !== source;
+
       return replacement;
     });
   }, /Console dispatch count changed for info/);
@@ -46,6 +50,7 @@ test('absence checks detect a lost method fallback independently of the global g
 
 test('absence checks detect loss of the bundle global fallback', function () {
   const directory = process.env.GO_LOGS_PACKAGE_ROOT || packageRoot;
+
   for (const file of ['dist/go-logs.js', 'dist/go-logs.min.js']) {
     assert.throws(
       function () {

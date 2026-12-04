@@ -1,4 +1,5 @@
 'use strict';
+
 const resolveLevelInput = require('./resolveLevelInput');
 const replaceMessage = require('./internal/replaceMessage');
 const { expectFunction, isPlainObject, synchronous } = require('./internal/callbacks');
@@ -11,7 +12,7 @@ const { expectFunction, isPlainObject, synchronous } = require('./internal/callb
  *
  * @param {Function} handler Underlying request handler.
  * @param {Object|null} [options] Optional `level`, `filter`, and `formatter`; captured at creation.
- * @param {Level|number|string} [options.level] Local minimum; omitted forwards all globally accepted severities, and `Level.OFF` disables this destination.
+ * @param {LogLevel|number|string} [options.level] Local minimum; omitted forwards all globally accepted severities, and `LogLevel.OFF` disables this destination.
  * @param {Function|null} [options.filter] Predicate after local severity.
  * @param {Function|null} [options.formatter] Request-to-message formatter after local filter.
  * @returns {Function} A synchronous handler that forwards accepted requests to the supplied callback.
@@ -25,7 +26,7 @@ const { expectFunction, isPlainObject, synchronous } = require('./internal/callb
  * messages[0];                   // => "retrying"
  * logger.info("details");        // => true; the wrapper ran, but did not forward the event
  * messages.length;               // => 1
- * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#createhandlerhandler-options
+ * @see https://github.com/fishgoldworks/go-logs/blob/master/docs/API.md#createhandlerhandler-options
  */
 function createHandler(handler, options) {
   expectFunction(handler, 'handler');
@@ -33,25 +34,32 @@ function createHandler(handler, options) {
   if (!isPlainObject(options)) throw new TypeError('handler options must be a plain object.');
   const inputLevel = options.level;
   const minimum = inputLevel === undefined ? undefined : resolveLevelInput(inputLevel);
+
   if (inputLevel !== undefined && minimum === undefined) throw new TypeError('Invalid handler level.');
   const inputFilter = options.filter;
   const filter = inputFilter == null ? null : expectFunction(inputFilter, 'filter');
   const inputFormatter = options.formatter;
   const formatter = inputFormatter == null ? null : expectFunction(inputFormatter, 'formatter');
+
   return function controlledHandler(request) {
     if (minimum !== undefined) {
       if (minimum === 0) return;
       const value = resolveLevelInput(request.level);
+
       if (value === undefined || value === 0 || value < minimum) return;
     }
+
     if (filter !== null && !synchronous(Reflect.apply(filter, this, [request]), 'filter')) return;
     if (formatter !== null) {
       const message = synchronous(Reflect.apply(formatter, this, [request]), 'formatter');
+
       if (!Object.is(message, request.message)) request = replaceMessage(request, message);
     }
+
     // Handler return values are ignored. Consume the sync check here once,
     // rather than exposing the value for the outer logger to inspect again.
     synchronous(Reflect.apply(handler, this, [request]), 'handler');
   };
 }
+
 module.exports = createHandler;

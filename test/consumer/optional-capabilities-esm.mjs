@@ -12,18 +12,32 @@ import contractFactory from '../helpers/optional-capabilities-contract.js';
   const scenario = contract.cases[index];
   const originalConsole = global.console;
   const state = contract.configure(global, scenario);
+
   try {
-    const focused = ['Logger', 'Level', 'LogRequest', 'consoleHandler', 'createHandler', 'createMemoryHandler'];
+    const focused = [
+      'Logger',
+      'LogLevel',
+      'LogRequest',
+      'consoleHandler',
+      'createHandler',
+      'createMemoryHandler',
+      'createOutputHandler',
+      'createAsyncDelivery'
+    ];
     // Rotate the first native focused import; the VM matrix separately tests
     // every focused entry cold under every absence scenario.
     const first = index % focused.length;
     const imports = {};
+
     for (let offset = 0; offset < focused.length; offset++) {
       const name = focused[(first + offset) % focused.length];
+
       imports[name] = await import(pathToFileURL(path.join(directory, 'src', name + '.js')).href);
     }
+
     const namespace = await import(pathToFileURL(path.join(directory, 'index.js')).href);
     const api = namespace.default;
+
     focused.forEach(function (name) {
       assert.strictEqual(namespace[name], api[name]);
       assert.strictEqual(imports[name].default, api[name]);

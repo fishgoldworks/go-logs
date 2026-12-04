@@ -21,13 +21,14 @@ const consoleMethods = Object.assign(Object.create(null), {
  * @example
  * const logger = new Logger({ handlers: [consoleHandler] });
  * logger.info("ready");          // => true
- * @see https://github.com/koyote130708/go-logs/blob/master/docs/API.md#consolehandlerrequest
+ * @see https://github.com/fishgoldworks/go-logs/blob/master/docs/API.md#consolehandlerrequest
  */
 function consoleHandler(request) {
   // Resolve at call time so importing is safe without a console and later
   // console replacements/instrumentation are respected.
   if (typeof console === 'undefined') return;
   const target = console;
+
   // A global accessor may change the console after the availability check.
   if (target == null) return;
   const method = consoleMethods[request.level.name] || 'log';
@@ -35,12 +36,14 @@ function consoleHandler(request) {
   // Keep the selected function and its original receiver together.
   const selected = target[method];
   const output = typeof selected === 'function' || method === 'log' ? selected : target.log;
+
   if (typeof output === 'function') {
     // Logger parameters are indexed arguments. Array concat/spread hooks
     // must not reshape a valid lazy-entry parameter array.
     const params = request.params;
     const length = params.length;
     const args = new Array(length + 1);
+
     args[0] = request.message;
     for (let i = 0; i < length; i++) args[i + 1] = params[i];
     Reflect.apply(output, target, args);

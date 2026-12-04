@@ -18,6 +18,7 @@ module.exports = function optionalCapabilitiesContract() {
     { name: 'info and log deleted', missing: ['info', 'log'] },
     { name: 'info noncallable and log deleted', missing: ['log'], noncallable: ['info'] }
   ];
+
   methods.forEach(function (method) {
     cases.push({ name: method + ' deleted', missing: [method] });
     cases.push({ name: method + ' noncallable', noncallable: [method] });
@@ -25,6 +26,7 @@ module.exports = function optionalCapabilitiesContract() {
   // These constructors are not runtime dependencies. Preserve existing symbol
   // values even when their global constructor cannot be used by a consumer.
   const unused = ['Set', 'WeakMap', 'Symbol', 'BigInt', 'Proxy'];
+
   unused.forEach(function (name) {
     cases.push({ name: name + ' constructor deleted', globals: [name], libraryOnly: true });
   });
@@ -38,19 +40,24 @@ module.exports = function optionalCapabilitiesContract() {
   function assert(value, message) {
     if (!value) throw Error(message);
   }
+
   function sameError(fn, expected) {
     let caught;
+
     try {
       fn();
     } catch (error) {
       caught = error;
     }
+
     assert(caught === expected, 'Callback/accessor error identity changed');
   }
+
   function configure(realm, scenario) {
     const calls = [];
     const symbol = realm.Symbol('context');
     const target = {};
+
     methods.forEach(function (name) {
       target[name] = function () {
         calls.push({ method: name, receiver: this, args: Array.prototype.slice.call(arguments) });
@@ -78,21 +85,62 @@ module.exports = function optionalCapabilitiesContract() {
     if (scenario.console === 'deleted' || scenario.console === 'undefined') {
       assert(typeof realm.console === 'undefined', 'console was not removed before loading');
     }
+
     return { calls: calls, symbol: symbol };
   }
+
   function check(api, realm, state) {
     assert(api.default === api, 'Default export identity changed');
-    const Level = api.Level;
-    assert(Level.get('info') === Level.INFO && Level(Level.INFO) === Level.INFO, 'Level identity changed');
+    const LogLevel = api.LogLevel;
+
+    assert(
+      LogLevel.get('info') === LogLevel.INFO && LogLevel(LogLevel.INFO) === LogLevel.INFO,
+      'LogLevel identity changed'
+    );
     const payload = { body: 'unchanged' };
     const context = { nested: payload };
+
     context[state.symbol] = payload;
     const request = new api.LogRequest({ message: payload, params: payload, context: context });
+
     assert(api.LogRequest(request) === request, 'Request identity changed');
     assert(request.message === payload && request.params === payload, 'Payload was converted or replaced');
     assert(request.context[state.symbol] === payload && request.context.nested === payload, 'Context copying changed');
     assert(Object.isFrozen(request.context), 'Context is no longer frozen');
     const memory = api.createMemoryHandler({ capacity: 1 });
+    let rendered, localRecord;
+    const output = api.createOutputHandler(
+      function (record) {
+        return record.message;
+      },
+      {
+        transformers: [
+          function (record) {
+            return Object.assign({}, record, { message: 'local' });
+          }
+        ],
+        consume: function (value, record) {
+          rendered = value;
+          localRecord = record;
+        }
+      }
+    );
+    const transformed = new api.Logger({
+      transformers: [
+        function (record) {
+          return Object.assign({}, record, { message: 'global' });
+        }
+      ],
+      handlers: [memory, output]
+    });
+
+    assert(transformed.info(payload) === true, 'Transformer/output dispatch failed without optional capabilities');
+    assert(
+      rendered === 'local' && memory.getRecords()[0].message === 'global',
+      'Local replacement leaked or output changed'
+    );
+    assert(localRecord.timestamp === memory.getRecords()[0].timestamp, 'Transform resampled the timestamp');
+    assert(!Object.prototype.hasOwnProperty.call(localRecord, 'timeStamp'), 'Retired timestamp alias leaked');
     let receiver, received;
     const wrapped = api.createHandler(
       function (record) {
@@ -106,6 +154,7 @@ module.exports = function optionalCapabilitiesContract() {
       }
     );
     const logger = new api.Logger({ context: context, handlers: [wrapped, memory] });
+
     assert(api.Logger(logger) === logger, 'Logger factory identity changed');
     assert(logger.info(payload, payload) === true, 'Unrelated logging failed');
     assert(
@@ -114,6 +163,7 @@ module.exports = function optionalCapabilitiesContract() {
     );
     assert(received.message === payload && received.params[0] === payload, 'Logging payload identity changed');
     const error = Error('callback sentinel');
+
     sameError(function () {
       new api.Logger({
         handlers: [
@@ -124,18 +174,21 @@ module.exports = function optionalCapabilitiesContract() {
       }).info(payload);
     }, error);
     let factoryCalls = 0;
-    logger.setLevel(Level.WARN);
+
+    logger.setLevel(LogLevel.WARN);
     assert(
-      logger.logLazy(Level.DEBUG, function () {
+      logger.logLazy(LogLevel.DEBUG, function () {
         factoryCalls++;
+
         return { message: payload };
       }) === false,
       'Lazy threshold changed'
     );
     assert(factoryCalls === 0, 'Rejected factory was invoked');
     assert(
-      logger.logLazy(Level.ERROR, function () {
+      logger.logLazy(LogLevel.ERROR, function () {
         factoryCalls++;
+
         return { message: payload, params: [payload] };
       }) === true,
       'Lazy logging failed'
@@ -144,6 +197,7 @@ module.exports = function optionalCapabilitiesContract() {
 
     // Check every route, including fatal -> error and custom levels -> log.
     const routes = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
+
     routes.forEach(function (name) {
       const consoleTarget = realm.console;
       const selected = name === 'fatal' ? 'error' : name;
@@ -154,10 +208,12 @@ module.exports = function optionalCapabilitiesContract() {
             ? 'log'
             : null;
       const before = state.calls.length;
+
       assert(api[name](payload, payload) === true, 'Default handler dispatch result changed');
       assert(state.calls.length === before + (expected ? 1 : 0), 'Console dispatch count changed for ' + name);
       if (expected) {
         const call = state.calls[before];
+
         assert(
           call.method === expected && call.receiver === consoleTarget,
           'Console fallback/receiver changed for ' + name
@@ -170,7 +226,8 @@ module.exports = function optionalCapabilitiesContract() {
     });
     const consoleTarget = realm.console;
     const before = state.calls.length;
-    assert(api.log(Level(123, 'custom'), payload) === true, 'Custom level logging failed');
+
+    assert(api.log(LogLevel(123, 'custom'), payload) === true, 'Custom level logging failed');
     assert(
       state.calls.length === before + (consoleTarget && typeof consoleTarget.log === 'function' ? 1 : 0),
       'Custom level fallback changed'
@@ -183,6 +240,7 @@ module.exports = function optionalCapabilitiesContract() {
         lateCall = { receiver: this, args: arguments };
       }
     };
+
     realm.console = later;
     assert(api.info(payload, payload) === true, 'Late console dispatch failed');
     assert(
@@ -192,6 +250,7 @@ module.exports = function optionalCapabilitiesContract() {
     later.info = function () {
       throw error;
     };
+
     sameError(function () {
       api.info(payload);
     }, error);
@@ -205,5 +264,6 @@ module.exports = function optionalCapabilitiesContract() {
       api.info(payload);
     }, error);
   }
+
   return { cases: cases, configure: configure, check: check };
 };

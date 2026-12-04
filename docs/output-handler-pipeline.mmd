@@ -1,0 +1,10 @@
+flowchart TD
+    shared["Shared record from the logger"] --> severity{"Local severity"}
+    severity -->|Rejected| skipped["Skip this destination"]
+    severity -->|Accepted| transform["Local transformers (if configured)"]
+    transform --> filter{"Local filter accepts? (if configured)"}
+    filter -->|Rejected| skipped
+    filter -->|Accepted| final["Final local record"]
+    final --> formatter["Output formatter"]
+    formatter -->|Formatted output| consume["consume(output, finalRecord)"]
+    final -.->|Same record| consume

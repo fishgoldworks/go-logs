@@ -1,11 +1,14 @@
 'use strict';
+
 const { packageRoot, root } = require('./package-layout');
 const { parseArgs, requireTarball, run, candidate } = require('./release-tools');
 const options = parseArgs(process.argv.slice(2), ['tarball']);
 let consumer;
+
 try {
   if (options.tarball) consumer = require('./consumer-package')(requireTarball(options).tarball);
   const directory = consumer ? consumer.root : process.env.GO_LOGS_PACKAGE_ROOT || packageRoot;
+
   require('./validate-package')(directory);
   run(
     process.execPath,

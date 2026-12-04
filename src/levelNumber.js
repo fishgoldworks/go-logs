@@ -8,7 +8,9 @@ module.exports = function levelNumber(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
+
   if (!decimal.test(text)) return undefined;
   const number = Number(text);
+
   return Number.isFinite(number) ? number : undefined;
 };

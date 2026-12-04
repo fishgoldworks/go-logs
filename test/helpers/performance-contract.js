@@ -1,4 +1,5 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const { describe, it, beforeEach } = require('node:test');
 
@@ -6,24 +7,29 @@ const { describe, it, beforeEach } = require('node:test');
 // belongs in benchmarks/, not in flaky wall-clock assertions in the unit suite.
 module.exports = function performanceContract(label, load) {
   describe(label, function () {
-    let api, Logger, Level, LogRequest;
+    let api, defaultLogger, Logger, LogLevel, LogRequest;
+
     beforeEach(function () {
       api = load();
-      ({ Logger, Level, LogRequest } = api);
+      ({ defaultLogger, Logger, LogLevel, LogRequest } = api);
     });
     it('an entirely empty pipeline returns false without sampling the clock', function () {
       const logger = new Logger();
       const clock = Date.now;
       let samples = 0;
+
       Date.now = () => {
         samples++;
+
         return 12345;
       };
+
       try {
         assert.equal(logger.info('unobserved'), false);
       } finally {
         Date.now = clock;
       }
+
       assert.equal(samples, 0);
     });
     for (const formatter of [false, true]) {
@@ -33,16 +39,19 @@ module.exports = function performanceContract(label, load) {
           filters: [
             (r) => {
               events.push(['filter', r.message]);
+
               return true;
             }
           ],
           formatter: formatter
             ? (r) => {
                 events.push(['formatter', r.message]);
+
                 return 'changed';
               }
             : null
         });
+
         assert.equal(logger.info('message'), false);
         assert.deepEqual(
           events,
@@ -55,14 +64,17 @@ module.exports = function performanceContract(label, load) {
         );
       });
     }
+
     it('a formatter alone still runs with no handlers', function () {
       let seen;
       const logger = new Logger({
         formatter: (r) => {
           seen = r;
+
           return 'changed';
         }
       });
+
       assert.equal(logger.log(350, 'message', 42), false);
       assert.equal(seen.level.value, 350);
       assert.equal(seen.message, 'message');
@@ -80,10 +92,12 @@ module.exports = function performanceContract(label, load) {
                 seen.push(r.message);
               });
             }
+
             return true;
           }
         ]
       });
+
       assert.equal(logger.info('first'), false);
       assert.equal(logger.info('second'), true);
       assert.deepEqual(seen, ['second']);
@@ -99,40 +113,50 @@ module.exports = function performanceContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.info('message', ...params), true);
         assert.deepEqual(Array.from(req.params), params);
         let forwarded;
+
         logger.log = function (...args) {
           assert.equal(this, logger);
           forwarded = args;
+
           return 'overridden';
         };
+
         assert.equal(logger.warn('override', ...params), 'overridden');
-        assert.equal(forwarded[0], Level.WARN);
+        assert.equal(forwarded[0], LogLevel.WARN);
         assert.equal(forwarded[1], 'override');
         assert.deepEqual(forwarded.slice(2), params);
       });
     }
+
     it('subclass log overrides remain observable through convenience methods', function () {
       class Custom extends Logger {
         log(...args) {
           this.last = args;
+
           return 'subclass';
         }
       }
       const logger = new Custom();
+
       assert.equal(logger.error('failure', 42), 'subclass');
-      assert.deepEqual(logger.last, [Level.ERROR, 'failure', 42]);
+      assert.deepEqual(logger.last, [LogLevel.ERROR, 'failure', 42]);
     });
-    it('static wrappers still consult the current prototype method', function () {
+    it('named wrappers still consult the current prototype method', function () {
       const old = Logger.prototype.info;
-      const logger = Logger.getDefault();
+      const logger = defaultLogger;
       let seen;
+
       try {
         Logger.prototype.info = function (...args) {
           seen = [this, ...args];
+
           return 'patched';
         };
+
         assert.equal(api.info('value', 7), 'patched');
         assert.deepEqual(seen, [logger, 'value', 7]);
       } finally {
@@ -150,16 +174,18 @@ module.exports = function performanceContract(label, load) {
             }
           ]
         });
+
         assert.equal(logger.log(level, 'first'), true);
         assert.equal(logger.log(level, 'second'), true);
         assert.equal(records[0].level.value, Number(level));
         assert.equal(records[1].level.value, Number(level));
         assert.notEqual(records[0].level, records[1].level);
-        assert.equal(Level.get(records[0].level), undefined);
+        assert.equal(LogLevel.get(records[0].level), undefined);
       });
     }
-    it('an explicit custom Level keeps identity through checks and formatting', function () {
-      const custom = Level(350, 'notice');
+
+    it('an explicit custom LogLevel keeps identity through checks and formatting', function () {
+      const custom = LogLevel(350, 'notice');
       let req;
       const logger = new Logger({
         formatter: (r) => r.message + '!',
@@ -169,7 +195,8 @@ module.exports = function performanceContract(label, load) {
           }
         ]
       });
-      assert.equal(logger.isEnabled(custom), true);
+
+      assert.equal(logger.isLevelEnabled(custom), true);
       assert.equal(logger.log(custom, 'message'), true);
       assert.equal(req.level, custom);
     });
@@ -190,14 +217,15 @@ module.exports = function performanceContract(label, load) {
       []
     ]) {
       it(`lookup does not coerce or inherit a map entry for ${String(input)}`, function () {
-        assert.equal(Level.get(input), undefined);
-        assert.equal(new Logger().isEnabled(input), false);
+        assert.equal(LogLevel.get(input), undefined);
+        assert.equal(new Logger().isLevelEnabled(input), false);
         assert.equal(
           new Logger({ handlers: [() => assert.fail('invalid level dispatched')] }).log(input, 'message'),
           false
         );
       });
     }
+
     it('lookup misses never invoke arbitrary coercion hooks', function () {
       const bad = {
         valueOf() {
@@ -210,25 +238,28 @@ module.exports = function performanceContract(label, load) {
           throw Error('toPrimitive');
         }
       };
-      assert.equal(Level.get(bad), undefined);
-      assert.equal(new Logger().isEnabled(bad), false);
+
+      assert.equal(LogLevel.get(bad), undefined);
+      assert.equal(new Logger().isLevelEnabled(bad), false);
     });
     it('built-in lookup remains tied to the immutable enumeration', function () {
-      const original = Level.INFO;
+      const original = LogLevel.INFO;
+
       try {
-        Level.INFO = Level(350, 'replacement');
-        assert.equal(Level.get(300), original);
-        assert.equal(Level.get('info'), original);
-        assert.equal(Level.get(original), original);
-        assert.equal(Level.get(Level.INFO), undefined);
+        LogLevel.INFO = LogLevel(350, 'replacement');
+        assert.equal(LogLevel.get(300), original);
+        assert.equal(LogLevel.get('info'), original);
+        assert.equal(LogLevel.get(original), original);
+        assert.equal(LogLevel.get(LogLevel.INFO), undefined);
       } finally {
-        Level.INFO = original;
+        LogLevel.INFO = original;
       }
     });
     it('custom objects with a built-in numeric value are not canonicalized by identity lookup', function () {
-      const custom = Level(300, 'custom info');
+      const custom = LogLevel(300, 'custom info');
       let request;
-      assert.equal(Level.get(custom), undefined);
+
+      assert.equal(LogLevel.get(custom), undefined);
       new Logger({
         handlers: [
           (r) => {
@@ -240,6 +271,7 @@ module.exports = function performanceContract(label, load) {
     });
     it('record fields retain exact descriptors while annotations remain writable', function () {
       let record;
+
       new Logger({
         handlers: [
           (r) => {
@@ -248,7 +280,7 @@ module.exports = function performanceContract(label, load) {
         ]
       }).info('message', 42);
       assert.equal(record instanceof LogRequest, true);
-      assert.deepEqual(Object.keys(record), ['message', 'level', 'params', 'timeStamp']);
+      assert.deepEqual(Object.keys(record), ['message', 'level', 'params', 'timestamp']);
       for (const key of Object.keys(record))
         assert.deepEqual(Object.getOwnPropertyDescriptor(record, key), {
           value: record[key],
@@ -267,30 +299,34 @@ module.exports = function performanceContract(label, load) {
       const events = [],
         target = Object.create(LogRequest.prototype);
       const source = {};
+
       for (const [key, value] of [
         ['level', 'info'],
         ['message', 'hello'],
         ['params', [42]],
-        ['timeStamp', 123]
+        ['timestamp', 123]
       ]) {
         Object.defineProperty(source, key, {
           get() {
             assert.equal(Object.keys(target).length, 0);
             events.push(key);
+
             return value;
           }
         });
       }
+
       LogRequest.call(target, source);
-      assert.deepEqual(events, ['level', 'message', 'params', 'timeStamp']);
+      assert.deepEqual(events, ['level', 'message', 'params', 'timestamp']);
       assert.equal(target.message, 'hello');
-      assert.equal(target.timeStamp, 123);
+      assert.equal(target.timestamp, 123);
     });
-    for (const key of ['level', 'message', 'params', 'timeStamp']) {
+    for (const key of ['level', 'message', 'params', 'timestamp']) {
       it(`a throwing ${key} getter leaves the receiver uninitialized`, function () {
         const target = Object.create(LogRequest.prototype);
         const expected = new Error('source getter');
         const source = { level: 'info' };
+
         Object.defineProperty(source, key, {
           get() {
             throw expected;
@@ -303,10 +339,12 @@ module.exports = function performanceContract(label, load) {
         assert.deepEqual(Object.keys(target), []);
       });
     }
+
     it('an invalid timestamp leaves the receiver uninitialized', function () {
       const target = Object.create(LogRequest.prototype);
+
       assert.throws(
-        () => LogRequest.call(target, { message: 'outer', timeStamp: Infinity }),
+        () => LogRequest.call(target, { message: 'outer', timestamp: Infinity }),
         (e) => e.name === 'RangeError'
       );
       assert.deepEqual(Object.keys(target), []);
@@ -316,18 +354,20 @@ module.exports = function performanceContract(label, load) {
       const outer = new LogRequest({
         level: 'info',
         get message() {
-          inner = new LogRequest({ message: 'inner', level: 'warn', params: ['inner'], timeStamp: 2 });
+          inner = new LogRequest({ message: 'inner', level: 'warn', params: ['inner'], timestamp: 2 });
+
           return 'outer';
         },
         params: ['outer'],
-        timeStamp: 1
+        timestamp: 1
       });
+
       assert.equal(outer.message, 'outer');
-      assert.equal(outer.level, Level.INFO);
-      assert.equal(outer.timeStamp, 1);
+      assert.equal(outer.level, LogLevel.INFO);
+      assert.equal(outer.timestamp, 1);
       assert.equal(inner.message, 'inner');
-      assert.equal(inner.level, Level.WARN);
-      assert.equal(inner.timeStamp, 2);
+      assert.equal(inner.level, LogLevel.WARN);
+      assert.equal(inner.timestamp, 2);
       assert.deepEqual(Array.from(outer.params), ['outer']);
       assert.deepEqual(Array.from(inner.params), ['inner']);
     });
@@ -339,18 +379,20 @@ module.exports = function performanceContract(label, load) {
         defineProperty(object, key, descriptor) {
           keys.push(key);
           if (key === 'message')
-            inner = new LogRequest({ message: 'inner', level: 'error', params: ['i'], timeStamp: 2 });
+            inner = new LogRequest({ message: 'inner', level: 'error', params: ['i'], timestamp: 2 });
+
           return Reflect.defineProperty(object, key, descriptor);
         }
       });
-      LogRequest.call(proxy, { message: 'outer', level: 'info', params: ['o'], timeStamp: 1 });
-      assert.deepEqual(keys, ['message', 'level', 'params', 'timeStamp']);
+
+      LogRequest.call(proxy, { message: 'outer', level: 'info', params: ['o'], timestamp: 1 });
+      assert.deepEqual(keys, ['message', 'level', 'params', 'timestamp']);
       assert.equal(target.message, 'outer');
-      assert.equal(target.level, Level.INFO);
-      assert.equal(target.timeStamp, 1);
+      assert.equal(target.level, LogLevel.INFO);
+      assert.equal(target.timestamp, 1);
       assert.equal(inner.message, 'inner');
-      assert.equal(inner.level, Level.ERROR);
-      assert.equal(inner.timeStamp, 2);
+      assert.equal(inner.level, LogLevel.ERROR);
+      assert.equal(inner.timestamp, 2);
     });
     it('new LogRequest subclass keeps its prototype and extra fields', function () {
       class ExtraRequest extends LogRequest {
@@ -360,6 +402,7 @@ module.exports = function performanceContract(label, load) {
         }
       }
       const req = new ExtraRequest({ message: 'message', level: 'info' });
+
       assert.equal(req instanceof ExtraRequest, true);
       assert.equal(req instanceof LogRequest, true);
       assert.equal(req.extra, 42);
@@ -374,6 +417,7 @@ module.exports = function performanceContract(label, load) {
           }
         ]
       });
+
       for (let i = 0; i < 512; i++) logger.info(i);
       assert.equal(new Set(records).size, 512);
       assert.equal(new Set(records.map((r) => r.params)).size, 512);
@@ -387,15 +431,18 @@ module.exports = function performanceContract(label, load) {
       const inputs = [],
         outputs = [];
       let logger;
+
       logger = new Logger({
         filters: [
           (r) => {
             inputs.push(r);
+
             return true;
           }
         ],
         formatter: (r) => {
           if (r.message === 'outer') logger.info('inner', 'i');
+
           return r.message + '!';
         },
         handlers: [
@@ -413,8 +460,8 @@ module.exports = function performanceContract(label, load) {
       assert.equal(inputs[1].message, 'inner');
       assert.equal(outputs[1].params, inputs[0].params);
       assert.equal(outputs[0].params, inputs[1].params);
-      assert.equal(outputs[1].timeStamp, inputs[0].timeStamp);
-      assert.equal(outputs[0].timeStamp, inputs[1].timeStamp);
+      assert.equal(outputs[1].timestamp, inputs[0].timestamp);
+      assert.equal(outputs[0].timestamp, inputs[1].timestamp);
       assert.notEqual(outputs[0], inputs[1]);
       assert.notEqual(outputs[1], inputs[0]);
     });

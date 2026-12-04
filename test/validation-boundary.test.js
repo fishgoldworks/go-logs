@@ -1,19 +1,22 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const vm = require('node:vm');
-const { Logger, Level, LogRequest } = require('..');
+const { Logger, LogLevel, LogRequest } = require('..');
 
 describe('cross-realm and malformed configuration boundaries', function () {
   it('source logger accepts cross-realm plain options', function () {
     const options = vm.runInNewContext('({name: "other realm", level: "warn"})');
     const logger = new Logger(options);
+
     assert.equal(logger.getName(), 'other realm');
-    assert.equal(logger.getLevel(), Level.WARN);
+    assert.equal(logger.getLevel(), LogLevel.WARN);
   });
   it('direct records accept cross-realm Date instances', function () {
     const date = vm.runInNewContext('new Date("2026-09-18T00:00:00.000Z")');
-    assert.equal(new LogRequest({ timeStamp: date }).timeStamp, Date.parse('2026-09-18T00:00:00.000Z'));
+
+    assert.equal(new LogRequest({ timestamp: date }).timestamp, Date.parse('2026-09-18T00:00:00.000Z'));
   });
   for (const proto of [
     Object.create(null),
@@ -24,12 +27,14 @@ describe('cross-realm and malformed configuration boundaries', function () {
       assert.throws(() => new Logger(Object.create(proto)), TypeError);
     });
   }
+
   for (const value of [undefined, '350', NaN, Infinity, null]) {
-    it(`a malformed Level-shaped instance with value ${String(value)} is not valid configuration`, function () {
-      const malformed = Object.create(Level.prototype);
+    it(`a malformed LogLevel-shaped instance with value ${String(value)} is not valid configuration`, function () {
+      const malformed = Object.create(LogLevel.prototype);
+
       malformed.value = value;
       assert.equal(new Logger().log(malformed, 'message'), false);
-      assert.equal(new Logger().isEnabled(malformed), false);
+      assert.equal(new Logger().isLevelEnabled(malformed), false);
       assert.throws(() => new Logger({ level: malformed }), TypeError);
       assert.throws(() => new LogRequest({ level: malformed }), TypeError);
     });

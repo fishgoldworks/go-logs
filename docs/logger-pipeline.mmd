@@ -1,0 +1,12 @@
+flowchart TD
+    call["Logging call"] --> severity{"Logger severity"}
+    severity -->|Rejected| stopped["Return false"]
+    severity -->|Accepted| record["Create structured record"]
+    record --> transform["Global transformers (if configured)"]
+    transform --> filter{"All configured global filters accept?"}
+    filter -->|Rejected| stopped
+    filter -->|Accepted| message["Message formatter (optional)"]
+    message --> dispatch["Invoke captured handlers sequentially"]
+    dispatch --> ordinary["Record handler, e.g. consoleHandler"]
+    dispatch --> history["Memory handler"]
+    dispatch --> output["Output handler"]

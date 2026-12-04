@@ -1,6 +1,8 @@
 # Performance benchmarks
 
-These synthetic synchronous workloads exclude console, disk and network I/O. Run them separately from tests, coverage, profiling and builds. `core.js` owns ordinary logging/lookup workloads; `api.js` owns lazy/context/local-handler/history workloads. The scripts share process orchestration and result reporting.
+[API reference](../docs/API.md)
+
+These synthetic synchronous workloads exclude console, disk and network I/O. Run them separately from tests, coverage, profiling and builds. `core.js` owns ordinary logging/lookup workloads; `api.js` owns [`logLazy()`](../docs/API.md#loggerloglazylevel-factory), [`withContext()`](../docs/API.md#loggerwithcontextcontext), [`createHandler()`](../docs/API.md#createhandlerhandler-options) and [`createMemoryHandler()`](../docs/API.md#creatememoryhandleroptions) workloads. The scripts share process orchestration and result reporting.
 
 ```sh
 npm run benchmark
@@ -19,7 +21,7 @@ Short paths are sensitive to JIT, scheduling and garbage collection. Repeat comp
 
 ## Setup, storage and snapshot costs
 
-`api.js` also separates `construct-logger`, `copy-logger`, `bind-context`, `construct-handler` and `construct-history` from logging invocation. Each retains the constructed object/function in the same bounded ring and makes a small public-result check. These are setup-plus-consumer costs, not allocation-only timings. `copy-logger` measures the existing copy constructor; it does not introduce a `clone()` method.
+`api.js` also separates `construct-logger`, `copy-logger`, `bind-context`, `construct-handler` and `construct-history` from logging invocation. Each retains the constructed object/function in the same bounded ring and makes a small public-result check. These are setup-plus-consumer costs, not allocation-only timings. `copy-logger` measures the existing [`Logger` copy constructor](../docs/API.md#loggeroptions); it does not introduce a `clone()` method.
 
 `history-write-only` inserts an existing record into a preconfigured buffer; it excludes record construction. `history-clear-refill` includes clearing, one insertion, a snapshot and its result check. Neither should be compared directly with `bounded-memory-handler`, which constructs and dispatches a new log record.
 
@@ -32,3 +34,5 @@ The timing suites do not report allocated bytes per call or peak memory. Their b
 For a diagnostic retention check, retain a known number of records with fixed-size payload buffers, overwrite the history, keep a caller-owned snapshot, clear the handler, and finally drop the snapshot. Record process-wide buffer, heap and resident-set measurements separately. Explicit-GC observations describe that engine/run only; they do not promise immediate reclamation under automatic collection or a matching drop in process RSS. Keep diagnostic runs separate from timing benchmarks and do not turn GC timing into a correctness gate.
 
 An A/A comparison (identical runtime bytes at both targets) is useful for exposing measurement variability. Retain neutral and slower results. Do not present a faster subset as an overall optimisation, compare source timings with stale bundles, or silently substitute dependencies. When a diagnostic dependency preload is necessary, label its provenance and keep the normal dependency-backed benchmark gate outstanding.
+
+The API workload includes output-handler construction, identity/full-replacement global transformers and local output pipelines. New-stage workloads are offered only when the selected target implements the helper, so comparisons to older versions should select common cases explicitly. Core construction adapts the timestamp input spelling to the selected target before timing, preserving equivalent work across the schema migration. Keep setup/construction measurements separate from dispatch, and do not treat small timing differences or a passing checksum as a universal performance guarantee.

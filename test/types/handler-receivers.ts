@@ -12,12 +12,15 @@ import HandlerEntry = require('../../src/createHandler');
 const record = new LogRequest({ level: 'info', params: [] });
 const logger = new Logger();
 const memory = createMemoryHandler();
+
 function ordinary(request: LoggingRequest) {
   memory(request);
 }
+
 const arrow = (request: LoggingRequest) => {
   memory(request);
 };
+
 const freeFilter = (request: LoggingRequest) => request.level.value > 0;
 const freeFormatter = (request: LoggingRequest) => request.message;
 const bound = function (this: Logger, request: LoggingRequest) {
@@ -28,8 +31,10 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
   for (const handler of [memory, ordinary, arrow, bound]) {
     const wrapped = make(handler);
     const result: void = wrapped(record);
+
     wrapped.call(logger, record);
     const method = { wrapped };
+
     method.wrapped(record);
     logger.addHandler(wrapped);
     void result;
@@ -38,6 +43,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
     // @ts-expect-error A controlled handler returns void, not any.
     wrapped(record).then(() => {});
   }
+
   make(memory, null)(record);
   make(memory, undefined)(record);
   make(memory, {})(record);
@@ -55,10 +61,12 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
   const contextual = make(function (request) {
     const owner: Logger = this;
     const entry: LoggingRequest = request;
+
     void [owner, entry];
     // @ts-expect-error Contextual this is still a Logger, not any.
     this.missingLoggerMethod();
   });
+
   contextual.call(logger, record);
   // @ts-expect-error A contextually logger-dependent callback still needs its owner.
   contextual(record);
@@ -66,7 +74,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
   contextual.call({}, record);
   const ownerFilter = make(memory, {
     filter: function (request) {
-      return this.isEnabled(request.level);
+      return this.isLevelEnabled(request.level);
     }
   });
   const ownerFormatter = make(memory, {
@@ -74,6 +82,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
       return this.getName() + String(request.message);
     }
   });
+
   ownerFilter.call(logger, record);
   ownerFormatter.call(logger, record);
   // @ts-expect-error The filter's receiver must be preserved even for a receiver-free handler.
@@ -84,13 +93,16 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
   const dependent: LogHandler = function (request) {
     this.info(request.message);
   };
+
   const handlerUnion = Math.random() ? dependent : memory;
   const unionWrapped = make(handlerUnion);
+
   // @ts-expect-error One possible callback requires a Logger.
   unionWrapped(record);
   unionWrapped.call(logger, record);
   const optionalOptions: HandlerOptions | undefined = Math.random() ? { filter: freeFilter } : undefined;
   const optionalWrapped = make(memory, optionalOptions);
+
   // @ts-expect-error Widened options can contain receiver-dependent callbacks.
   optionalWrapped(record);
   const unionOptions = Math.random()
@@ -101,6 +113,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
       }
     : { level: 'warn' };
   const optionUnionWrapped = make(memory, unionOptions);
+
   // @ts-expect-error A callback in only one option branch still requires its receiver.
   optionUnionWrapped(record);
   optionUnionWrapped.call(logger, record);
@@ -111,6 +124,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
     this.missingCounterField();
   });
   const counter = { count: 0, receive: custom };
+
   counter.receive(record);
   custom.call(counter, record);
   // @ts-expect-error A custom receiver-dependent wrapper cannot be detached.
@@ -122,6 +136,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
       return this.enabled && request.level.value > 0;
     }
   });
+
   customFilter.call({ enabled: true }, record);
   // @ts-expect-error The custom filter receiver is required.
   customFilter(record);
@@ -130,6 +145,7 @@ for (const make of [createHandler, Logs.createHandler, HandlerEntry]) {
   const undefinedReceiver = make(function (this: undefined, request) {
     memory(request);
   });
+
   undefinedReceiver.call(undefined, record);
   // @ts-expect-error An explicitly undefined receiver cannot be replaced by a Logger.
   undefinedReceiver.call(logger, record);
@@ -149,9 +165,11 @@ export const withReceiver = createHandler(function (this: { count: number }, req
 const dependentHandler: LogHandler = function (request) {
   this.info(request.message);
 };
+
 const reflectedHandler: ReturnType<typeof createHandler> = dependentHandler;
 const legacyFactory: (handler: LogHandler, options?: HandlerOptions | null) => LogHandler = createHandler;
 const reflectedArguments: Parameters<typeof createHandler> = [dependentHandler, { level: 'warn' }];
+
 void [reflectedHandler, legacyFactory, reflectedArguments];
 
 declare module '../../index' {
@@ -160,4 +178,5 @@ declare module '../../index' {
   }
 }
 const augmentedOptions: HandlerOptions = { applicationLabel: 'consumer' };
+
 createHandler(memory, augmentedOptions);
