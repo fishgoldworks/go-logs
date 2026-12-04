@@ -2370,6 +2370,190 @@ For compatibility, configured global transformers, filters and the global messag
 
 These examples keep application policies outside the logging core. They use the ordinary dispatch pipeline and public APIs.
 
+### Build a record pipeline
+
+Run the six JavaScript blocks in order. They extend the same logger from structured history and console text to JSON output with different fields for each destination.
+
+<!-- record-pipeline:start -->
+
+#### Start with a shared record and two destinations
+
+```javascript
+const { Logger, LogLevel, createOutputHandler, createMemoryHandler } = require('go-logs');
+
+const history = createMemoryHandler({ capacity: 20 });
+
+const consoleOutput = createOutputHandler(
+  (request) => `[${request.context.service}] ${request.level.name}: ${String(request.message)}`,
+  {
+    level: LogLevel.WARN,
+    consume: (text) => {
+      console.log(text);
+    }
+  }
+);
+
+const logger = new Logger({
+  name: 'payments',
+  level: LogLevel.INFO,
+  context: { requestId: 'REQ-42' },
+  transformers: [
+    (request) =>
+      Object.assign({}, request, {
+        context: Object.assign({}, request.context, { service: 'checkout' })
+      })
+  ],
+  handlers: [history, consoleOutput]
+});
+
+logger.info('Order received', { orderId: 'ORD-42' });
+logger.warn('Retrying payment', { orderId: 'ORD-42' });
+```
+
+Both records enter history with the added service context. The console handler admits the warning and prints this line.
+
+```text
+[checkout] warn: Retrying payment
+```
+
+The output consumer receives formatted text. History keeps the original structured messages.
+
+#### Choose another output representation
+
+Add a destination that serialises selected fields as JSON.
+
+```javascript
+const jsonLines = [];
+
+logger.addHandler(
+  createOutputHandler(
+    (request) =>
+      JSON.stringify({
+        timestamp: request.timestamp,
+        severity: request.level.name,
+        logger: request.loggerName,
+        context: request.context,
+        message: request.message,
+        params: request.params
+      }),
+    {
+      consume: (json) => {
+        jsonLines.push(json);
+      }
+    }
+  )
+);
+
+logger.error('Payment failed', { orderId: 'ORD-42' });
+```
+
+The new destination receives later events. Its consumer receives one JSON string with the selected fields. The original parameters appear once, inside the JSON.
+
+For a destination that consumes records directly, register an ordinary handler or use explicit identity formatting:
+
+```javascript
+const records = [];
+
+logger.addHandler(
+  createOutputHandler((request) => request, {
+    consume: (record) => {
+      records.push(record);
+    }
+  })
+);
+```
+
+#### Project a known schema before every destination
+
+A global transformer can replace the message, parameters, context, logger label and application annotations. This projection expects an order event with string `orderId` and `reason` fields.
+
+```javascript
+function projectOrder(request) {
+  const order = request.params[0];
+  if (!order || typeof order !== 'object') {
+    throw new TypeError('Expected an order event');
+  }
+  const orderId = order.orderId;
+  const reason = order.reason;
+  if (typeof orderId !== 'string' || typeof reason !== 'string') {
+    throw new TypeError('Expected string orderId and reason');
+  }
+  const requestId = request.context && request.context.requestId;
+  if (requestId !== undefined && typeof requestId !== 'string') {
+    throw new TypeError('Expected a string requestId');
+  }
+  return {
+    level: request.level,
+    timestamp: request.timestamp,
+    loggerName: 'public-orders',
+    message: 'order_failed',
+    params: [{ orderId, reason }],
+    context: { service: 'checkout', requestId }
+  };
+}
+
+logger.clearTransformers().addTransformer(projectOrder);
+logger.error('Internal payment details', {
+  orderId: 'ORD-42',
+  reason: 'declined',
+  cardNumber: 'PRIVATE-CARD'
+});
+```
+
+For that event, every destination receives the projected record. The internal message, card number, unselected context fields and unlisted annotations are omitted. The logger's configuration name remains `payments`; the event's label becomes `public-orders`.
+
+The application decides which fields are safe to retain. Transformers run before filters, so this transformer validates the input itself and throws for an unsupported event shape.
+
+#### Narrow one destination's record
+
+Keep `projectOrder` configured globally and add a destination that removes the reason. History and other destinations retain it.
+
+```javascript
+const externalLines = [];
+
+logger.addHandler(
+  createOutputHandler(
+    (request) =>
+      JSON.stringify({
+        event: request.message,
+        order: request.params[0]
+      }),
+    {
+      level: LogLevel.ERROR,
+      transformers: [
+        (request) =>
+          Object.assign({}, request, {
+            params: [{ orderId: request.params[0].orderId }]
+          })
+      ],
+      filter: (request) => request.params[0].orderId !== 'TEST-ORDER',
+      consume: (json) => {
+        externalLines.push(json);
+      }
+    }
+  )
+);
+```
+
+The local filter, formatter and consumer all receive this narrower record. The local transformation does not replace the record seen by another destination.
+
+#### Keep context and lazy logging
+
+Bind a new request ID and construct the payload after the initial admission checks. The scoped logger copies the configured transformers.
+
+```javascript
+const requestLogger = logger.withContext({ requestId: 'REQ-43' });
+
+requestLogger.logLazy(LogLevel.ERROR, () => ({
+  message: 'Internal failure',
+  params: [{ orderId: 'ORD-43', reason: 'declined' }]
+}));
+```
+
+The factory runs before content transformations and filters. Whether request context survives depends on the configured projection; `projectOrder` above preserves the approved string request ID and replaces the remaining context.
+
+<!-- record-pipeline:end -->
+
 ### Sanitise events before fan-out
 
 Project an explicit application schema before creating a record when every destination must receive sanitised data. Bind only the context fields approved for logging. A message formatter alone cannot sanitize parameters or context.

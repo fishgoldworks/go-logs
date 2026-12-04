@@ -8,12 +8,14 @@ const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 const ts = require('typescript');
 const { describe, it } = require('node:test');
+const { recordPipelineSection, walkthrough } = require('./consumer/walkthrough');
 const root = path.resolve(__dirname, '..');
 const packageRoot = require('./helpers/package-root');
 const apiRoot = process.env.GO_LOGS_PACKAGE_ROOT ? packageRoot : root;
 const readme = ['README.md', 'docs/API.md']
   .map((file) => fs.readFileSync(path.join(apiRoot, file), 'utf8').replace(/\r\n/g, '\n'))
-  .join('\n');
+  .join('\n')
+  .replace(recordPipelineSection, '');
 
 function fresh() {
   for (const file of Object.keys(require.cache)) {
@@ -89,6 +91,10 @@ async function awaitCompletion(result) {
 }
 
 describe('README examples', function () {
+  it('executes the API record pipeline walkthrough in order', function () {
+    walkthrough(apiRoot);
+  });
+
   it('contains executable examples for all primary usage patterns', function () {
     assert.deepEqual(
       examples.map((match) => match[1]).sort(),

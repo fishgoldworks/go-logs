@@ -56,7 +56,7 @@ try {
     );
     console.log(commonjsOutput);
     console.log(
-      run(runtime, [path.join(root, 'test/consumer/walkthrough.js'), consumer.root, path.join(root, 'README_V2.md')], {
+      run(runtime, [path.join(root, 'test/consumer/walkthrough.js'), consumer.root], {
         cwd: consumer.temp
       })
     );

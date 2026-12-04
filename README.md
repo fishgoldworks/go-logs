@@ -339,7 +339,9 @@ The console receives both messages, while history retains the warning. The logge
 
 ### Transform records and format output
 
-Configure [`transformers`](docs/API.md#record-transformations-and-output-consumption) to project structured records before global filters. Use the [output handler](docs/API.md#createoutputhandlerformatter-options) to adapt one destination with local transformers and filtering, then produce an output value and invoke [`consume(output, finalRecord)`](docs/API.md#createoutputhandlerformatter-options). An output consumer can store, count, discard or enqueue values synchronously; consumption does not transfer ownership or acknowledge delivery. Ordinary handlers still receive the shared record directly.
+Use logger [`transformers`](docs/API.md#record-transformations-and-output-consumption) to add or remove fields before filters and handlers see the shared record. Use [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) when one destination needs its own transformation, filter or output format.
+
+The output formatter returns a value, such as text or an object. [`consume(output, finalRecord)`](docs/API.md#createoutputhandlerformatter-options) receives that value and the destination's final record. It can store, count, discard or enqueue the value synchronously. The application owns any delivery and payload copying. Ordinary handlers receive the shared record directly.
 
 A transformer returns its input record unchanged or complete replacement data with its own [`message`](docs/API.md#requestmessage), [`params`](docs/API.md#requestparams) array, the same [`level`](docs/API.md#requestlevel) instance and the identical [`timestamp`](docs/API.md#requesttimestamp). Omitted optional metadata and annotations are removed. Return replacement data instead of mutating the input, and copy shared nested values before changing them. See [replacement rules and stage ordering](docs/API.md#record-transformations-and-output-consumption).
 
@@ -396,6 +398,8 @@ history.getRecords()[0].context.service;   // => "checkout"
 The formatted string goes to `lines`; history keeps the structured records and their messages. This projection deliberately supplies a new context container, omitting existing context entries. For records with custom annotation descriptors, follow the full replacement rules when choosing how to copy them.
 
 Application code owns serialization and sanitization policy. Use a global transformer when the prepared record should reach every destination, or a local transformer when the change applies only to one output handler. An output formatter controls the representation, while the consumer also receives the final local record, including values omitted from the formatted output. Nested payloads remain shared unless the application copies or projects them.
+
+Follow the [record pipeline walkthrough](docs/API.md#build-a-record-pipeline) to add JSON output, select fields for each destination and bind request context in one example.
 
 ### Produce JSON output
 

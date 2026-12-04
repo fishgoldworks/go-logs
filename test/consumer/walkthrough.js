@@ -2,14 +2,22 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
+const recordPipelineSection = /^<!-- record-pipeline:start -->\r?\n([\s\S]*?)^<!-- record-pipeline:end -->\r?$/m;
 
-module.exports = function walkthrough(api, document) {
+function walkthrough(directory) {
+  const root = path.resolve(directory);
+  const document = fs.readFileSync(path.join(root, 'docs/API.md'), 'utf8');
+  const section = recordPipelineSection.exec(document);
+
+  assert.ok(section, 'Missing linked record-pipeline walkthrough in docs/API.md');
+  const api = require(root + '/');
   const code = [];
   const expression = /```javascript\r?\n([\s\S]*?)\r?\n```/g;
   let match;
 
-  while ((match = expression.exec(document))) code.push(match[1]);
+  while ((match = expression.exec(section[1]))) code.push(match[1]);
   assert.strictEqual(code.length, 6, 'Expected all six linked JavaScript walkthrough examples');
   const context = vm.createContext({
     require: function (name) {
@@ -36,9 +44,10 @@ module.exports = function walkthrough(api, document) {
     ),
     true
   );
-};
+}
 
+module.exports = { recordPipelineSection, walkthrough };
 if (require.main === module) {
-  module.exports(require(process.argv[2] + '/'), fs.readFileSync(process.argv[3], 'utf8'));
+  walkthrough(process.argv[2]);
   console.log('Linked record-pipeline walkthrough passed on ' + process.version);
 }

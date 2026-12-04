@@ -161,7 +161,7 @@ test('saying for example does not exempt a standalone method name, short signatu
 });
 
 test('all maintained README prose is checked against the current canonical reference', () => {
-  const files = ['README.md', 'README_V2.md', 'test/README.md', 'benchmarks/README.md', 'docs/API.md'];
+  const files = ['README.md', 'test/README.md', 'benchmarks/README.md', 'docs/API.md'];
   const documents = Object.fromEntries(files.map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
 
   validateLinks(documents, root);
