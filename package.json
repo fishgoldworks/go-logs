@@ -2,7 +2,7 @@
   "name": "go-logs",
   "version": "2.0.0",
   "private": true,
-  "description": "Log application events with severity filtering, context and custom handlers.",
+  "description": "Structured logging with severity filters and custom handlers.",
   "license": "MIT",
   "author": {
     "name": "fishgoldworks",
