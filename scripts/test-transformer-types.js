@@ -153,29 +153,28 @@ function check(directory, ts) {
       ]
     ];
     const required = require('../test/types/transformer-cases.cjs');
-    const nativeRoot = path.join(temporary, 'mutations');
+    const mutationRoot = path.join(temporary, 'mutations');
+    const packageCopy = path.join(mutationRoot, 'node_modules/go-logs');
+    const copyDeclarations = (source, destination) => {
+      fs.mkdirSync(destination, { recursive: true });
+      for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name === 'src')
+          copyDeclarations(path.join(source, entry.name), path.join(destination, entry.name));
+        else if (entry.isFile() && (/\.d\.(?:ts|mts|cts)$/.test(entry.name) || entry.name === 'package.json'))
+          fs.copyFileSync(path.join(source, entry.name), path.join(destination, entry.name));
+      }
+    };
 
-    if (ts.native) {
-      const packageCopy = path.join(nativeRoot, 'node_modules/go-logs');
-      const copyDeclarations = (source, destination) => {
-        fs.mkdirSync(destination, { recursive: true });
-        for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-          if (entry.isDirectory() && entry.name === 'src')
-            copyDeclarations(path.join(source, entry.name), path.join(destination, entry.name));
-          else if (entry.isFile() && (/\.d\.(?:ts|mts|cts)$/.test(entry.name) || entry.name === 'package.json'))
-            fs.copyFileSync(path.join(source, entry.name), path.join(destination, entry.name));
-        }
-      };
-
-      copyDeclarations(directory, packageCopy);
-    }
+    // Compile each variant from a real package. Compiler hosts can otherwise
+    // resolve a Windows junction using a different path from the overlay key.
+    copyDeclarations(directory, packageCopy);
 
     let mutationsDetected = 0;
 
     for (const [name, source, target, expected, codes] of variants) {
       assert.notEqual(source, publicTypes, 'Mutation did not apply: ' + name);
       const fixture = required.find((c) => c[0] === target);
-      const file = path.join(ts.native ? nativeRoot : temporary, 'mutation-' + name + '.ts');
+      const file = path.join(mutationRoot, 'mutation-' + name + '.ts');
 
       fs.writeFileSync(file, prefix + fixture[2]);
       function compile(types) {
@@ -192,28 +191,8 @@ function check(directory, ts) {
           moduleResolution: ts.native ? ts.ModuleResolutionKind.Node16 : ts.ModuleResolutionKind.NodeJs
         };
 
-        if (ts.native) {
-          fs.writeFileSync(path.join(nativeRoot, 'node_modules/go-logs/index.d.ts'), types);
-
-          const program = ts.createProgram([file], options);
-          const diagnostics = ts.getPreEmitDiagnostics(program);
-
-          assert(
-            diagnostics.every((d) => d.file && path.resolve(d.file.fileName) === file),
-            'Mutation produced outside diagnostics: ' + name
-          );
-
-          return diagnostics;
-        }
-
-        const host = ts.createCompilerHost(options);
-        const get = host.getSourceFile.bind(host);
-
-        host.getSourceFile = (name, version, ...rest) =>
-          path.resolve(name).toLowerCase() === publicFile.toLowerCase()
-            ? ts.createSourceFile(name, types, version, true)
-            : get(name, version, ...rest);
-        const program = ts.createProgram([file], options, host);
+        fs.writeFileSync(path.join(packageCopy, 'index.d.ts'), types);
+        const program = ts.createProgram([file], options);
         const diagnostics = ts.getPreEmitDiagnostics(program);
 
         assert(

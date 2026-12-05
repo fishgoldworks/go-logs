@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
         node: [22.16.0, 24.x]
         esm: [12.20.0, 14.13.0]
     runs-on: ${{ matrix.os }}
@@ -72,10 +72,10 @@ jobs:
         shell: bash
         run: npm run verify -- --tarball artifacts/go-logs-2.0.0.tgz --node "$GO_LOGS_ESM_NODE"
       - name: Install the browser engines
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x' && matrix.esm == '14.13.0'
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == '24.x' && matrix.esm == '14.13.0'
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Verify the same archive in Chromium, Firefox and WebKit
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x' && matrix.esm == '14.13.0'
+        if: matrix.os == 'ubuntu-24.04' && matrix.node == '24.x' && matrix.esm == '14.13.0'
         shell: bash
         run: npm run test:browser -- --tarball artifacts/go-logs-2.0.0.tgz
 
