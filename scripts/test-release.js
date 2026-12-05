@@ -363,6 +363,15 @@ test('runtime runner rejects a premature zero exit alongside a completed file', 
   assert.match(result.stdout + result.stderr, /test file exited without completing/i);
 });
 
+test('runtime runner retains completion records when a worker PID is reused', () => {
+  const body =
+    "Object.defineProperty(process, 'pid', { value: 1234 });\n" + "require('node:test')('completed case', () => {});\n";
+  const result = runtimeFixture({ 'test/first.test.js': body, 'test/second.test.js': body }, ['--test-concurrency=1']);
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test('the full runtime runner rejects a discovered file that registers no tests', () => {
   const result = runtimeFixture({
     'test/completed.test.js': "require('node:test')('completed case', () => {});",

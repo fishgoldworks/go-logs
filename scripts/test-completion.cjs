@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -43,7 +44,8 @@ function monitorWorker(directory) {
   process.once('exit', () => {
     if (!completed) rejectIncompleteExit();
     if (completed && !reported) {
-      fs.writeFileSync(path.join(directory, process.pid + '.json'), JSON.stringify({ file, started }));
+      // Windows can reuse a PID before the runner reads the earlier worker's record.
+      fs.writeFileSync(path.join(directory, randomUUID() + '.json'), JSON.stringify({ file, started }), { flag: 'wx' });
     }
   });
 }
