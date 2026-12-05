@@ -12,10 +12,10 @@ const files = [
   'dist',
   'README.md',
   'docs/API.md',
+  'docs/migration.md',
   'docs/logger-pipeline.png',
   'docs/output-handler-pipeline.png',
   'CHANGELOG.md',
-  'migration.md',
   'LICENSE.md'
 ];
 // Point each public name at the module that owns its implementation.

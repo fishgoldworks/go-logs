@@ -285,17 +285,17 @@ test('split documents reuse the complete inventory and validate cross-document f
 test('release guidance uses the canonical native ESM support table', () => {
   const root = path.resolve(__dirname, '..');
   const documents = Object.fromEntries(
-    ['README.md', 'migration.md', 'CHANGELOG.md'].map((name) => [name, fs.readFileSync(path.join(root, name), 'utf8')])
+    ['README.md', 'docs/API.md', 'docs/migration.md', 'CHANGELOG.md'].map((name) => [
+      name,
+      fs.readFileSync(path.join(root, name), 'utf8')
+    ])
   );
 
-  for (const name of ['migration.md', 'CHANGELOG.md']) {
+  for (const name of ['docs/migration.md', 'CHANGELOG.md']) {
     const text = name === 'CHANGELOG.md' ? documents[name].split('## 1.0.1')[0] : documents[name];
+    const readme = path.posix.relative(path.posix.dirname(name), 'README.md');
 
-    assert.match(
-      text,
-      /\[Runtime support\]\(README\.md#runtime-support\)/,
-      name + ': link to the declared support table'
-    );
+    assert.ok(text.includes('[Runtime support](' + readme + '#runtime-support)'), name + ': link to support table');
     assert.doesNotMatch(text, /(?:imports support|imports are verified on) Node\.js 16\.0\.0/);
     assert.doesNotMatch(text, /(?:imports support|imports are verified on) Node 16\.0\.0/);
   }

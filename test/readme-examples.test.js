@@ -129,8 +129,10 @@ describe('README examples', function () {
         'queued-failure',
         'typed-output',
         'application-logger',
-        'transformed-output',
+        'redact-context-field',
         'destination-routing',
+        'request-context',
+        'bounded-history',
         'context-history',
         'recipe-sanitization',
         'recipe-failure-isolation',
@@ -151,11 +153,13 @@ describe('README examples', function () {
       'application-logger',
       'direct-handler',
       'content-filter',
-      'context-history',
+      'request-context',
+      'bounded-history',
       'destination-routing',
-      'transformed-output',
+      'redact-context-field',
       'json-output',
       'lazy-message',
+      'custom-severity',
       'queued-delivery',
       'queued-failure'
     ]) {
@@ -284,8 +288,10 @@ describe('README examples', function () {
         'queued-delivery': 0,
         'queued-failure': 0,
         'typed-output': 0,
-        'transformed-output': 0,
+        'redact-context-field': 0,
         'destination-routing': 2,
+        'request-context': 0,
+        'bounded-history': 0,
         'context-history': 0,
         'recipe-sanitization': 0,
         'recipe-failure-isolation': 0,
@@ -319,22 +325,12 @@ describe('README examples', function () {
         assert.equal(calls[0].args[1].orderId, 'ORD-1042');
       }
 
-      if (name === 'transformed-output') {
-        const records = vm.runInContext('history.getRecords()', context);
+      if (name === 'redact-context-field') {
+        const record = vm.runInContext('records[0]', context);
 
-        assert.equal(records.length, 2);
-        assert.equal(records[0].message, 'Order accepted');
-        assert.equal(records[1].message, 'Payment failed');
-        assert.equal(records[0].level.name, 'info');
-        assert.equal(records[1].level.name, 'error');
-        for (const record of records) {
-          assert.equal(record.context.service, 'checkout');
-          assert.equal(Object.isFrozen(record.context), true);
-          assert.equal(typeof record.timestamp, 'number');
-        }
-
-        assert.equal(vm.runInContext('lines.length', context), 1);
-        assert.equal(vm.runInContext('lines[0]', context), 'checkout: Payment failed');
+        assert.equal(record.level.name, 'info');
+        assert.equal(typeof record.timestamp, 'number');
+        assert.equal(Object.isFrozen(record.context), true);
       }
 
       if (name === 'destination-routing') {

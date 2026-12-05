@@ -1,3 +1,18 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontFamily: 'Arial'
+    fontSize: 16px
+    primaryColor: '#f7fbff'
+    primaryTextColor: '#213342'
+    primaryBorderColor: '#367396'
+    lineColor: '#367396'
+    edgeLabelBackground: '#ffffff'
+  flowchart:
+    nodeSpacing: 46
+    rankSpacing: 43
+---
 flowchart TD
     shared["Shared record from the logger"] --> severity{"Local severity"}
     severity -->|Rejected| skipped["Skip this destination"]

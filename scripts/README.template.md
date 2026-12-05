@@ -10,7 +10,7 @@
 
 Log messages, errors and data to the console or custom handlers. Add context, filter and transform records, and format output for each destination. Optional helpers keep recent records in memory or queue asynchronous delivery.
 
-The [default logger](docs/API.md#defaultlogger) initially has one console handler; independent loggers start without handlers. Calls are synchronous. A `true` result means a handler ran and dispatch completed; it does not guarantee delivery or persistence.
+The [default logger](docs/API.md#defaultlogger) initially has one console handler; independent loggers start without handlers. Logging calls are synchronous. A `true` result means a handler ran and dispatch completed; it does not guarantee delivery or persistence.
 
 No runtime dependencies. TypeScript declarations included.
 
@@ -40,16 +40,18 @@ yarn add go-logs
 | Environment | Requirement |
 | --- | --- |
 | CommonJS | Node.js 8.0.0 or later. |
-| ES modules | Root and function subpath default and named imports work on Node.js 14.13.0 or later, or Node.js 12.20.0+ within 12.x, through CommonJS interoperability. |
-| Browser and worker | Self-contained UMD bundles use ES2017 syntax and the native APIs described below; ES5-only browsers are unsupported. The global is `goLogs`; neither `window` nor `document` is required. |
+| ES modules | Node.js 14.13.0 or later, or Node.js 12.x from 12.20.0, for default and named imports from the package root and function subpaths through CommonJS interoperability. |
+| Browser | Self-contained UMD bundles for browsers and workers require ES2017 syntax and the native APIs below. They expose `goLogs` as a global. |
 
-The existing implementation uses `Map` for level lookup, `WeakSet` for context identity, `Reflect.ownKeys` for context copying, `Reflect.apply` for callback and console invocation, and `Promise.resolve` and promise `.catch` to observe unsupported asynchronous callback results. It also uses `Object.assign`, `Object.is`, object descriptor methods including `Object.getOwnPropertyDescriptors`, `Number.isFinite`, `Number.isInteger`, and standard object, array, date and iteration operations. Native symbol keys are preserved in contexts and record annotations. The optional [`createAsyncDelivery`](docs/API.md#createasyncdeliverysend-options) factory requires a native Promise constructor, `Promise.resolve` and `Promise.prototype.then` only when requested, capturing those references at creation. Missing capabilities fail clearly at that factory and do not break package loading or unrelated synchronous logging. It needs no `finally`, `allSettled`, `AggregateError`, `queueMicrotask`, `AbortController` or `structuredClone`. `Set` and `WeakMap` are not direct runtime dependencies. This inventory documents existing dependencies; the supported runtime range is unchanged.
+- **Native APIs.** Level lookup uses `Map`, context identity uses `WeakSet`, context copying uses `Reflect.ownKeys`, and callback and console invocation use `Reflect.apply`. Other dependencies include `Object.assign`, `Object.is`, object descriptor methods including `Object.getOwnPropertyDescriptors`, `Number.isFinite`, `Number.isInteger`, and standard object, array, date and iteration operations. Contexts and record annotations preserve native symbol keys. The package has no direct dependency on `Set` or `WeakMap`.
+- **Promise APIs.** The package uses `Promise.resolve` and promise `.catch` to observe unsupported asynchronous callback results. The optional [`createAsyncDelivery`](docs/API.md#createasyncdeliverysend-options) factory captures a native Promise constructor, `Promise.resolve` and `Promise.prototype.then` when called. Missing capabilities cause that call to fail with an error. Package loading and unrelated synchronous logging still work. The factory needs no `finally`, `allSettled`, `AggregateError`, `queueMicrotask`, `AbortController` or `structuredClone`.
+- **Native ES module loader.** Node.js requires `Promise.prototype.then` for native ES module loading, and Node.js 12 and 14 also require `Promise.resolve` while building the dependency graph.
+- **Browser checks.** Fresh browser, CommonJS and VM loads check each missing Promise method on its own and both together. Native ES module checks cover the other absent-capability cases.
+- **Console fallback.** The console object and its output methods are optional. Imports succeed without them. The logger resolves a supplied console at call time, uses `console.log` when a severity method is unavailable and does nothing when no output method is available.
+- **UMD globals.** The bundle looks for `globalThis`, then `self`, then top-level `this`. It can run without `window` or `document`.
+- **Polyfills.** The package installs no global polyfills.
 
-Native Node ESM loading itself requires `Promise.prototype.then`; Node 12/14 also require `Promise.resolve` while building the dependency graph. Removing these methods before dynamic import breaks the host loader even for the pre-adapter package. Independent and combined missing-method library checks therefore use fresh CommonJS, VM and browser loads. Native ESM capability checks cover the other absence cases; this does not claim operation of Node's loader without its own native dependencies.
-
-The console object and its output methods are optional. Imports succeed without them; an unavailable severity method falls back to `console.log`, and absent output is a no-op. A supplied console is resolved at call time. The UMD bootstrap uses `globalThis`, then `self`, then top-level `this`, so neither named global is required. These fallbacks install no global polyfills.
-
-See [Development](#development) for building and installing a consumer package.
+See [Development](#development) for contributor requirements.
 
 ## Usage
 
@@ -89,7 +91,7 @@ These functions follow the shared [default logger](docs/API.md#defaultlogger)'s 
 
 ### Function subpaths
 
-Each logging function also has a direct import:
+Import logging functions such as [`info`](docs/API.md#loggerinfomessage-params) directly when you only need individual levels.
 
 <!-- prettier-ignore-start -->
 
@@ -112,14 +114,10 @@ Subpaths also support default and named ES module imports. See [import options](
 
 ### Browser
 
-Load the browser bundle from jsDelivr:
-
 - [Minified bundle](https://cdn.jsdelivr.net/npm/{{NAME}}@{{VERSION}}/dist/go-logs.min.js)
 - [Readable bundle](https://cdn.jsdelivr.net/npm/{{NAME}}@{{VERSION}}/dist/go-logs.js)
 
-Both bundles have an accompanying `.map` file with embedded authored modules. When self-hosting, keep each map beside its bundle to debug the original source.
-
-These links use version {{VERSION}} and stay on that version when newer releases are published.
+Both bundles expose [`goLogs`](docs/API.md#api-summary) when loaded with a script tag.
 
 <!-- prettier-ignore -->
 ```html
@@ -134,7 +132,9 @@ These links use version {{VERSION}} and stay on that version when newer releases
 </script>
 ```
 
-Both UMD files expose the same API and also support AMD, CommonJS, and worker-like globals. The release checks run both files in Chromium, Firefox and WebKit. These engine checks do not certify historical browser versions or a specific Safari release/device.
+Both bundles support CommonJS and AMD loaders and include source maps and licence notices.
+
+Exports-only loaders expose `exports.goLogs`.
 
 ## Common tasks
 
@@ -144,14 +144,16 @@ Both UMD files expose the same API and also support AMD, CommonJS, and worker-li
 | [Configure the shared default logger](#configure-the-shared-default-logger) | [`defaultLogger`](docs/API.md#defaultlogger), [`setLevel()`](docs/API.md#loggersetlevellevel), [`info()`](docs/API.md#loggerinfomessage-params) |
 | [Configure application logging](#configure-application-logging) | [`Logger`](docs/API.md#loggeroptions), [`LogLevel`](docs/API.md#levelvalue-name), [`consoleHandler()`](docs/API.md#consolehandlerrequest) |
 | [Handle structured records directly](#handle-structured-records-directly) | [`LogRequest`](docs/API.md#logrequestdata), [`addHandler()`](docs/API.md#loggeraddhandlerhandler), [`removeHandler()`](docs/API.md#loggerremovehandlerhandler) |
-| [Filter events by content](#filter-events-by-content) | [`addFilter()`](docs/API.md#loggeraddfilterfilter), [`filters`](docs/API.md#loggeroptions) |
-| [Bind context and retain history](#bind-context-and-retain-history) | [`withContext()`](docs/API.md#loggerwithcontextcontext), [`createMemoryHandler()`](docs/API.md#creatememoryhandleroptions), [`getRecords()`](docs/API.md#memorygetrecords), [`clear()`](docs/API.md#memoryclear) |
+| [Filter events by content](#filter-events-by-content) | [`filters`](docs/API.md#loggeroptions) |
+| [Attach a request ID to related log records](#attach-a-request-id-to-related-log-records) | [`withContext()`](docs/API.md#loggerwithcontextcontext) |
+| [Keep the latest log records](#keep-the-latest-log-records) | [`createMemoryHandler()`](docs/API.md#creatememoryhandleroptions), [`getRecords()`](docs/API.md#memorygetrecords) |
 | [Route messages to destinations](#route-messages-to-destinations) | [`createHandler()`](docs/API.md#createhandlerhandler-options), [`consoleHandler()`](docs/API.md#consolehandlerrequest), [`createMemoryHandler()`](docs/API.md#creatememoryhandleroptions) |
-| [Transform records and format output](#transform-records-and-format-output) | [`transformers`](docs/API.md#loggeroptions), [`setFormatter()`](docs/API.md#loggersetformatterformatter), [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) |
+| [Redact a sensitive context field](#redact-a-sensitive-context-field) | [`transformers`](docs/API.md#loggeroptions) |
 | [Produce JSON output](#produce-json-output) | [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) |
 | [Choose when to build a message](#choose-when-to-build-a-message) | [`isLevelEnabled()`](docs/API.md#loggerislevelenabledlevel), [`logLazy()`](docs/API.md#loggerloglazylevel-factory) |
-| [Choose a severity threshold](#choose-a-severity-threshold) | [`LogLevel`](docs/API.md#levelvalue-name), [`setLevel()`](docs/API.md#loggersetlevellevel), [`log()`](docs/API.md#loggerloglevel-message-params) |
-| [Optional asynchronous delivery](#optional-asynchronous-delivery) | [`createAsyncDelivery()`](docs/API.md#createasyncdeliverysend-options), [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options), [`drain()`](docs/API.md#deliverydrain), [`close()`](docs/API.md#deliveryclose) |
+| [Log at a custom severity](#log-at-a-custom-severity) | [`LogLevel`](docs/API.md#levelvalue-name), [`setLevel()`](docs/API.md#loggersetlevellevel), [`log()`](docs/API.md#loggerloglevel-message-params) |
+| [Send log output asynchronously](#send-log-output-asynchronously) | [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options), [`createAsyncDelivery()`](docs/API.md#createasyncdeliverysend-options), [`drain()`](docs/API.md#deliverydrain) |
+| [Inspect delivery failures at shutdown](#inspect-delivery-failures-at-shutdown) | [`close()`](docs/API.md#deliveryclose) |
 | [Protect sensitive data and isolate failures](#protect-sensitive-data-and-isolate-failures) | [`withContext()`](docs/API.md#loggerwithcontextcontext), [`createHandler()`](docs/API.md#createhandlerhandler-options) |
 
 ### Configure the shared default logger
@@ -259,41 +261,61 @@ history.getRecords()[0].message;   // => "Order accepted"
 
 Use a destination's local [`filter`](docs/API.md#per-destination-filtering-and-formatting) when only that destination should skip an event. See [global filtering](docs/API.md#loggeraddfilterfilter) and [destination options](docs/API.md#per-destination-filtering-and-formatting).
 
-### Bind context and retain history
+<a name="bind-context-and-retain-history"></a>
 
-[`withContext()`](docs/API.md#loggerwithcontextcontext) copies logger configuration and binds shallow-frozen context. Its handlers are the same function objects, including any state they retain.
+### Attach a request ID to related log records
+
+Call [`withContext()`](docs/API.md#loggerwithcontextcontext) once per request and use the returned logger for that request's events. The same handler can read the ID from each record's context.
 
 <!-- prettier-ignore-start -->
 
-<!-- example:context-history -->
+<!-- example:request-context -->
 ```javascript
-const { Logger, LogLevel, createMemoryHandler } = require("go-logs");
+const { Logger } = require("go-logs");
 
-const history = createMemoryHandler({ capacity: 20 });
-const order = { state: "pending" };
-const logger = new Logger({ level: LogLevel.INFO, handlers: [history] });
-const operationLogger = logger.withContext({ requestId: "REQ-218", order });
+const events = [];
+const logger = new Logger({
+  handlers: [record => { events.push(`${record.context.requestId}: ${record.message}`); }]
+});
+const firstRequest = logger.withContext({ requestId: "REQ-218" });
+const secondRequest = logger.withContext({ requestId: "REQ-219" });
 
-logger.setLevel(LogLevel.ERROR);
-operationLogger.info("Order confirmed", order);    // => true
-logger.info("Below the parent's new threshold");   // => false
-order.state = "completed";
-
-const [record] = history.getRecords();
-record.context.requestId;                          // => "REQ-218"
-record.context.order.state;                        // => "completed"
-record.params[0] === order;                        // => true
-
-logger.error("Payment failed");                    // => true
-history.getRecords().length;                       // => 2
-history.clear();
+firstRequest.info("Checkout started");   // => true
+secondRequest.info("Checkout started");  // => true
+firstRequest.info("Order confirmed");    // => true
+events[0];                                // => "REQ-218: Checkout started"
+events[1];                                // => "REQ-219: Checkout started"
+events[2];                                // => "REQ-218: Order confirmed"
 ```
 
 <!-- prettier-ignore-end -->
 
-The contextual logger retains its own threshold after the parent's configuration changes. Both loggers write into the same history. Context containers are copied and shallow-frozen, while nested values and payloads stay shared.
+The scoped logger copies its configuration at binding time. See [context ownership](docs/API.md#binding-context-to-related-messages) for what the loggers share.
 
-[`getRecords()`](docs/API.md#memorygetrecords) returns a new array in insertion order. Records and payloads are retained by reference, so later payload mutation remains visible. Use [`clear()`](docs/API.md#memoryclear) to discard the retained history. Capacity defaults to 100 records and bounds record count, with memory use depending on the retained payloads. See [Context ownership](docs/API.md#binding-context-to-related-messages) and [Bounded diagnostic history](docs/API.md#bounded-diagnostic-history).
+### Keep the latest log records
+
+Use [`createMemoryHandler()`](docs/API.md#creatememoryhandleroptions) with a capacity equal to the number of records you want to keep. When the handler reaches capacity, it replaces the oldest record.
+
+<!-- prettier-ignore-start -->
+
+<!-- example:bounded-history -->
+```javascript
+const { Logger, createMemoryHandler } = require("go-logs");
+
+const history = createMemoryHandler({ capacity: 2 });
+const logger = new Logger({ handlers: [history] });
+
+logger.info("Checkout started");
+logger.info("Payment authorised");
+logger.info("Order confirmed");
+
+const recent = Array.from(history.getRecords(), record => record.message);
+recent;  // => ["Payment authorised", "Order confirmed"]
+```
+
+<!-- prettier-ignore-end -->
+
+[`getRecords()`](docs/API.md#memorygetrecords) returns a new array in insertion order. See [bounded diagnostic history](docs/API.md#bounded-diagnostic-history) for capacity, shared references and cleanup.
 
 ### Route messages to destinations
 
@@ -324,69 +346,40 @@ history.getRecords()[0].message;         // => "Payment retry required"
 
 The console receives both messages, while history retains the warning. The logger's global threshold applies first, so a destination cannot recover an event rejected globally. See [Destination options and ordering](docs/API.md#per-destination-filtering-and-formatting).
 
-### Transform records and format output
+<a name="transform-records-and-format-output"></a>
 
-Use logger [`transformers`](docs/API.md#record-transformations-and-output-consumption) to add or remove fields before filters and handlers see the shared record. Use [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) when one destination needs its own transformation, filter or output format.
+### Redact a sensitive context field
 
-The output formatter returns a value, such as text or an object. [`consume(output, finalRecord)`](docs/API.md#createoutputhandlerformatter-options) receives that value and the destination's final record. It can store, count, discard or enqueue the value synchronously. The application owns any delivery and payload copying. Ordinary handlers receive the shared record directly.
-
-A transformer returns its input record unchanged or complete replacement data with its own [`message`](docs/API.md#requestmessage), [`params`](docs/API.md#requestparams) array, the same [`level`](docs/API.md#requestlevel) instance and the identical [`timestamp`](docs/API.md#requesttimestamp). Omitted optional metadata and annotations are removed. Return replacement data instead of mutating the input, and copy shared nested values before changing them. See [replacement rules and stage ordering](docs/API.md#record-transformations-and-output-consumption).
-
-Output formatters produce a separate output representation; retained [`setFormatter`](docs/API.md#loggersetformatterformatter)/[`createHandler`](docs/API.md#createhandlerhandler-options) message formatters replace only the message. Choose the handler form that fits the destination:
-
-| Need                                                                          | Use                                                                         |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Handle a structured record with your own function                             | Register a plain handler                                                    |
-| Apply local admission or message formatting around an existing record handler | [`createHandler()`](docs/API.md#createhandlerhandler-options)               |
-| Transform locally, produce an output value, then consume it                   | [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) |
-
-This example prepares every record globally, retains both structured events, and formats only events admitted by the output handler's local threshold:
+Use logger [`transformers`](docs/API.md#loggeroptions) to remove a known field from the shared record before filters or handlers receive it. This transformer copies the context and removes the session token.
 
 <!-- prettier-ignore-start -->
 
-<!-- example:transformed-output -->
+<!-- example:redact-context-field -->
 ```javascript
-const { Logger, LogLevel, createMemoryHandler, createOutputHandler } = require("go-logs");
+const { Logger } = require("go-logs");
 
-const history = createMemoryHandler({ capacity: 20 });
-const lines = [];
-
+const records = [];
 const logger = new Logger({
-  level: LogLevel.INFO,
-  transformers: [
-    record => Object.assign({}, record, { context: { service: "checkout" } })
-  ],
-  handlers: [
-    history,
-    createOutputHandler(
-      record => `${record.context.service}: ${String(record.message)}`,
-      {
-        level: LogLevel.WARN,
-        consume: text => {
-          lines.push(text);
-        }
-      }
-    )
-  ]
+  context: { service: "checkout", sessionToken: "private-token" },
+  transformers: [record => {
+    const context = Object.assign({}, record.context);
+    delete context.sessionToken;
+    return Object.assign({}, record, { context });
+  }],
+  handlers: [record => { records.push(record); }]
 });
 
-logger.info("Order accepted");             // => true
-logger.error("Payment failed");            // => true
-
-lines;                                     // => ["checkout: Payment failed"]
-history.getRecords().length;               // => 2
-history.getRecords()[0].message;           // => "Order accepted"
-history.getRecords()[1].message;           // => "Payment failed"
-history.getRecords()[0].context.service;   // => "checkout"
+logger.info("Order accepted", { orderId: "ORD-1042" });  // => true
+const [record] = records;
+"sessionToken" in record.context;                        // => false
+record.context.service;                                  // => "checkout"
+record.message;                                          // => "Order accepted"
+record.params[0].orderId;                                 // => "ORD-1042"
 ```
 
 <!-- prettier-ignore-end -->
 
-The formatted string goes to `lines`; history keeps the structured records and their messages. This projection deliberately supplies a new context container, omitting existing context entries. For records with custom annotation descriptors, follow the full replacement rules when choosing how to copy them.
-
-Application code owns serialization and sanitization policy. Use a global transformer when the prepared record should reach every destination, or a local transformer when the change applies only to one output handler. An output formatter controls the representation, while the consumer also receives the final local record, including values omitted from the formatted output. Nested payloads remain shared unless the application copies or projects them.
-
-Follow the [record pipeline walkthrough](docs/API.md#build-a-record-pipeline) to add JSON output, select fields for each destination and bind request context in one example.
+The example targets only `context.sessionToken`. See the [record replacement rules](docs/API.md#record-transformations-and-output-consumption) and the [record pipeline walkthrough](docs/API.md#build-a-record-pipeline) for shared and destination-specific transformations.
 
 ### Produce JSON output
 
@@ -461,9 +454,11 @@ history.getRecords()[0].params[0].orderId;   // => "ORD-1042"
 
 <!-- prettier-ignore-end -->
 
-### Choose a severity threshold
+<a name="choose-a-severity-threshold"></a>
 
-Built-in severities increase through [`TRACE`](docs/API.md#leveltrace), [`DEBUG`](docs/API.md#leveldebug), [`INFO`](docs/API.md#levelinfo), [`WARN`](docs/API.md#levelwarn), [`ERROR`](docs/API.md#levelerror) and [`FATAL`](docs/API.md#levelfatal). A [`WARN`](docs/API.md#levelwarn) threshold admits warnings, errors and fatal events. Named methods select the matching severity; [`log(level, message, ...params)`](docs/API.md#loggerloglevel-message-params) also accepts a custom level. The default threshold, [`LogLevel.ALL`](docs/API.md#levelall), has value `1`. A custom severity below `1` requires a lower nonzero threshold. Value `0` always means [`OFF`](docs/API.md#leveloff), and using [`OFF`](docs/API.md#leveloff) as the threshold disables dispatch. See [Custom levels and navigation](docs/API.md#custom-levels-and-navigation).
+### Log at a custom severity
+
+Create a [`LogLevel`](docs/API.md#levelvalue-name) with a numeric value and a name, then pass it to [`log()`](docs/API.md#loggerloglevel-message-params). The example puts `NOTICE` between [`INFO`](docs/API.md#levelinfo) and [`WARN`](docs/API.md#levelwarn), so changing the threshold to [`INFO`](docs/API.md#levelinfo) admits it.
 
 <!-- prettier-ignore-start -->
 
@@ -483,9 +478,13 @@ history.getRecords()[0].level === NOTICE;      // => true
 
 <!-- prettier-ignore-end -->
 
-### Optional asynchronous delivery
+See [custom levels and navigation](docs/API.md#custom-levels-and-navigation) for the built-in levels and threshold rules.
 
-Keep synchronous dispatch and opt into a separate bounded FIFO with [`createAsyncDelivery`](docs/API.md#createasyncdeliverysend-options). Its synchronous [`consume`](docs/API.md#deliveryconsumeoutput) fits an output handler; its sender runs later, one output at a time. Capacity includes the active send, defaults to 100 and throws on full. Outputs retain their identity; format an application-owned snapshot before admission when required.
+<a name="optional-asynchronous-delivery"></a>
+
+### Send log output asynchronously
+
+Format the record with [`createOutputHandler()`](docs/API.md#createoutputhandlerformatter-options) and queue the result for a sender with [`createAsyncDelivery()`](docs/API.md#createasyncdeliverysend-options). Logging queues output synchronously. The adapter calls the sender later, one output at a time.
 
 <!-- prettier-ignore-start -->
 
@@ -496,35 +495,34 @@ const { Logger, createAsyncDelivery, createOutputHandler } = require("go-logs");
 const delivered = [];
 const delivery = createAsyncDelivery(async text => {
   delivered.push(text);
-}, { capacity: 100 });
+});
 const output = createOutputHandler(record => String(record.message), {
   consume: delivery.consume
 });
 const logger = new Logger({ handlers: [output] });
 
-logger.info("ready");            // => true
-delivered.length;                // => 0
+logger.info("ready");          // => true
+logger.info("finished");       // => true
+delivered.length;              // => 0
 
 delivery.drain().then(report => {
-  report.succeeded;              // => 1
-  logger.info("finished");       // => true
+  report.succeeded;            // => 2
+  delivered;                   // => ["ready", "finished"]
   logger.removeHandler(output);
   return delivery.close();
 }).then(report => {
-  report.succeeded;              // => 2
-  report.failed;                 // => 0
-  delivered.join(", ");          // => "ready, finished"
-  logger.info("after detach");   // => false
+  report.failed;                  // => 0
+  logger.info("after shutdown");  // => false
 });
 ```
 
 <!-- prettier-ignore-end -->
 
-[`drain()`](docs/API.md#deliverydrain) waits for its captured accepted prefix. [`close()`](docs/API.md#deliveryclose) immediately stops admission and returns the same final-report Promise on repeated calls. Both fulfill immutable cumulative reports even on destination failure: inspect [`failed`](docs/API.md#deliverydrain) and [`lastFailure`](docs/API.md#deliverydrain). A hung sender holds its slot; timeouts do not cancel it. The application owns shared registrations, metadata capture and transport shutdown. No ambient async-context preservation or clearing is promised. See the [full lifecycle, failure and ownership contracts](docs/API.md#async-delivery-members).
+[`drain()`](docs/API.md#deliverydrain) waits for the outputs accepted by the time you call it. At shutdown, detach the output handler from every logger that uses the queue before calling [`close()`](docs/API.md#deliveryclose). See the [queue capacity and sender contract](docs/API.md#createasyncdeliverysend-options) for admission errors, snapshots and sender completion.
 
-Sender results must permit standard Promise observation. Custom constructor/species/then hooks that prevent every observation attempt can leave the original operation pending or produce a host unhandled rejection; reporting an observation failure does not cancel or prove settlement of that operation. See the [result-observation boundary](docs/API.md#createasyncdeliverysend-options).
+### Inspect delivery failures at shutdown
 
-Delivery errors are reported by the fulfilled report, so inspect it rather than relying on a rejected [`close()`](docs/API.md#deliveryclose) Promise:
+After stopping the producers, await [`close()`](docs/API.md#deliveryclose) and check the report. It fulfills even when a send fails. The `failed` count and `lastFailure` give the number of failures and the latest failure's reason.
 
 <!-- prettier-ignore-start -->
 
@@ -546,11 +544,13 @@ delivery.close().then(report => {
 
 <!-- prettier-ignore-end -->
 
+See [async delivery lifecycle and ownership](docs/API.md#async-delivery-members) for report details and shutdown when loggers share a queue.
+
 ### Protect sensitive data and isolate failures
 
-Choose these policies explicitly for your application. The reference includes executable recipes for [sanitising events before every destination](docs/API.md#sanitise-events-before-fan-out) and [isolating one destination's failure](docs/API.md#isolate-a-destination-failure). A normal synchronous callback failure propagates and stops later destinations. Wrapping the complete destination pipeline is necessary when isolation must include local transformation, filtering and output formatting.
+Select the fields your application allows in logs before building an event. See [sanitising events before every destination](docs/API.md#sanitise-events-before-fan-out).
 
-The [async-delivery example](#optional-asynchronous-delivery) handles queued destination failures through reports; it does not change synchronous logger error handling or acknowledge durable storage.
+A synchronous callback exception stops dispatch. Wrap the complete destination pipeline to cover local transformation, filtering and output formatting. See [isolating one destination's failure](docs/API.md#isolate-a-destination-failure) and [inspecting asynchronous delivery failures](#inspect-delivery-failures-at-shutdown).
 
 ## Architecture
 
@@ -584,7 +584,7 @@ A logging call returns `true` when at least one captured handler runs and synchr
 
 ### Format messages and choose output
 
-A message formatter returns a replacement message and preserves the record's other fields, including its current parameters and context. A returned object becomes the message value. Output formatters produce separate values for consumers. A handler that embeds parameters into the message should choose its output arguments deliberately to avoid displaying them twice. See [record preparation and output policy](#transform-records-and-format-output).
+A message formatter returns a replacement message and preserves the record's other fields, including its current parameters and context. A returned object becomes the message value. Output formatters produce separate values for consumers. A handler that embeds parameters into the message should choose its output arguments deliberately to avoid displaying them twice. See [JSON output](#produce-json-output).
 
 Global severity admission, record transformations, filters and message formatting precede dispatch to destinations. A [`createHandler`](docs/API.md#createhandlerhandler-options) destination then applies its local severity, filter and message formatter before its underlying handler. Local message formatters inspect a record containing the globally formatted message; the output-handler stages are shown above. Parameters contain the event's additional values, while context contains metadata bound to the logger. Object parameters stay in [`params`](docs/API.md#requestparams) and are not merged into context. See [Message formatting](docs/API.md#message-formatting) and [Per-destination filtering and formatting](docs/API.md#per-destination-filtering-and-formatting).
 
@@ -592,13 +592,11 @@ Global severity admission, record transformations, filters and message formattin
 
 TypeScript declarations are included; no separate `@types` package is required.
 
-The verified minimum for legacy Node/CommonJS resolution is TypeScript 4.3.5. Native Node16/NodeNext resolution requires at least TypeScript 4.7; Bundler resolution requires at least 5.0, subject to the same declaration minimum. Contributor checks remain pinned to TypeScript {{TYPESCRIPT_VERSION}}.
+Declarations cover the root, public function subpaths and legacy source entries. Logger-dispatched record callbacks receive a [`LoggingRequest`](docs/API.md#typescript) with a resolved [`LogLevel`](docs/API.md#levelvalue-name), parameter array and numeric timestamp. Manual [`LogRequest`](docs/API.md#logrequestdata) construction has weaker field guarantees. Output consumers receive the formatted value and final local record. The formatter's result must fit the destination type, such as [`LogConsumer<string>`](docs/API.md#typescript). Callback signatures describe receivers and synchronous results. Lazy factories receive no arguments and return the payload used to construct a record.
 
-TypeScript 7 requires modern resolution because it removed legacy Node10 resolution. Use Node16/NodeNext for Node consumers or Bundler for bundlers. The verification matrix covers TypeScript 4.3.5, 4.7.2, 5.0.2, 5.8.3, 6.0.3 and 7.0.2.
+Consumer declarations require TypeScript 4.3.5 or later. Node16 and NodeNext resolution require TypeScript 4.7 or later. Bundler resolution requires TypeScript 5.0 or later.
 
-Declarations cover the package root, public function subpaths and legacy source entries. Logger-dispatched record callbacks receive a [`LoggingRequest`](docs/API.md#typescript) with a resolved [`LogLevel`](docs/API.md#levelvalue-name), parameter array and numeric timestamp. Output consumers receive the formatted output and final local record. Lazy factories receive no arguments and return the payload used to construct a record. Signatures also describe callback receivers and synchronous results.
-
-Use [`LogConsumer<Output>`](docs/API.md#typescript) to state the destination's output type. The formatter's result must fit that type:
+With legacy `node` resolution, use default [function-subpath](#function-subpaths) imports with `esModuleInterop: true`, or import-equals for CommonJS output. Named subpath imports require ESM with Node16 or NodeNext resolution, or an ESM bundler with Bundler resolution. On TypeScript 7, use Node16 or NodeNext for Node projects and Bundler for bundler projects.
 
 <!-- prettier-ignore-start -->
 
@@ -619,42 +617,34 @@ lines[0];                        // => "Order accepted"
 
 <!-- prettier-ignore-end -->
 
-Manual [`LogRequest`](docs/API.md#logrequestdata) construction has weaker field guarantees. See [TypeScript guarantees](docs/API.md#typescript) for inference, optional fields, callback receivers and construction examples.
-
-With legacy `moduleResolution: node`, use default [function-subpath](#function-subpaths) imports with `esModuleInterop: true`, or import-equals for CommonJS output. Named subpath imports require native ESM with `Node16`/`NodeNext` resolution, or an ESM bundler with `Bundler` resolution. See [TypeScript import options](docs/API.md#typescript) and [Import compatibility](docs/API.md#import-compatibility) for examples and legacy source paths.
+See [TypeScript guarantees](docs/API.md#typescript) for inference, optional fields and callback receivers, [import compatibility](docs/API.md#import-compatibility) for supported paths, and [consumer compiler compatibility](https://github.com/fishgoldworks/go-logs/blob/master/CONTRIBUTING.md#consumer-compiler-compatibility) for the tested configurations.
 
 ## Performance
 
-Severity checks avoid allocating custom [`LogLevel`](docs/API.md#levelvalue-name) objects for rejected calls. Empty pipelines return before allocating a record or sampling the clock. Configured global transformers, filters and the global message formatter still run after severity acceptance when no handlers are registered; the logging result is then `false`. Registration arrays use copy-on-write snapshots so reentrant logging observes a consistent pipeline.
+Severity rejection and an entirely empty pipeline avoid record allocation and clock sampling. Configured global transformers, filters and the message formatter can still run after severity acceptance when there are no handlers. For expensive payloads, use [`isLevelEnabled(level)`](docs/API.md#loggerislevelenabledlevel) to check severity before doing the work or [`logLazy(level, factory)`](docs/API.md#loggerloglazylevel-factory) to defer it. Measure both forms if the difference matters to your workload.
 
-Name/context metadata adds record fields; context containers are copied and frozen when bound. Message formatting creates a replacement record when the message changes. A transformer returning different replacement data creates a canonical replacement record even when its message is unchanged. Output formatting returns an output value without replacing the record; allocations inside the formatter depend on application code. Memory insertion is constant-time; snapshots copy retained references in insertion order. Capacity bounds records, not bytes held by their payloads. Already ordered histories use native array copying; wrapped histories copy two spans.
+Keep configuration changes outside hot loops and reuse explicit custom [`LogLevel`](docs/API.md#levelvalue-name) objects where practical. Binding context copies and freezes its container. A changed message or a transformer returning replacement data creates a new record. Memory insertion is constant-time. Taking a snapshot copies retained references, and capacity limits the number of records while payloads can vary in size.
 
-Repeatable synthetic benchmarks cover core logging, lazy factories, context, local handlers and memory snapshots. Run them separately from tests and coverage, and write results outside the checkout:
-
-```sh
-npm run benchmark
-npm run benchmark -- --baseline /path/to/previous/go-logs --output /path/to/temporary/results.json
-npm run benchmark:api
-```
-
-See the [benchmark guide](https://github.com/fishgoldworks/go-logs/blob/master/benchmarks/README.md) for comparison settings and limitations. Measurements exclude real console, file and network I/O and are not application-throughput guarantees. Use matching source or bundle entry points for comparisons.
-
-Keep configuration changes outside hot loops, reuse explicit custom [`LogLevel`](docs/API.md#levelvalue-name) objects when practical, and use [`isLevelEnabled(level)`](docs/API.md#loggerislevelenabledlevel) or [`logLazy(level, factory)`](docs/API.md#loggerloglazylevel-factory) for expensive payloads. Lazy logging is not promised to outperform an explicit guard. Neither [`isLevelEnabled()`](docs/API.md#loggerislevelenabledlevel) nor a logger with no handlers guarantees delivery.
+See the [benchmark guide](https://github.com/fishgoldworks/go-logs/blob/master/benchmarks/README.md) for commands, comparison settings and synthetic workloads. Compare matching source or bundle entries. Measurements exclude console, file and network I/O.
 
 ## Migration
 
-See the [migration guide for upgrading from 1.x](migration.md) for examples and compatibility details.
+These changes apply when upgrading from 1.x to 2.0.0.
 
-- Import [`LogLevel`](docs/API.md#levelvalue-name) in place of `Level` or `Logger.Level`. Use the [`LogLevelInput`](docs/API.md#typescript) and [`LogLevelConstructor`](docs/API.md#typescript) types. Keep the [`level`](docs/API.md#loggeroptions) option and the [`getLevel()`](docs/API.md#loggergetlevel) and [`setLevel()`](docs/API.md#loggersetlevellevel) methods.
+- Import [`LogLevel`](docs/API.md#levelvalue-name) in place of the root `Level` export or the `go-logs/src/Level` import. Keep the [`level`](docs/API.md#loggeroptions) option and the [`getLevel()`](docs/API.md#loggergetlevel) and [`setLevel()`](docs/API.md#loggersetlevellevel) methods.
 - Replace static logging calls on the constructor with named functions such as [`info()`](docs/API.md#loggerinfomessage-params).
 - Move static configuration calls and uses of `Logger.getDefault()` to the [`defaultLogger`](docs/API.md#defaultlogger) instance.
-- Update record callbacks to accept one [`LogRequest`](docs/API.md#logrequestdata) in place of positional arguments.
-- Rename `timeStamp` to [`timestamp`](docs/API.md#requesttimestamp) in constructor inputs, callbacks, projections, serializers and stored-record readers. Construction and transformer replacements that return a different object reject the retired own field. See the [timestamp migration rules and identity exceptions](migration.md#record-transformations-and-timestamp-spelling).
-- Update standalone browser and worker scripts to use `goLogs`. See the [browser global migration](migration.md#browser-global-renamed-to-gologs) for exports-only loaders and TypeScript scripts.
+- Update record callbacks to receive one [`LogRequest`](docs/API.md#logrequestdata) instead of positional arguments. Return only the new message from a message formatter. Return the current message to preserve it.
+- If you adapt application records that used `timeStamp`, use [`timestamp`](docs/API.md#requesttimestamp) in inputs, callbacks, projections, serializers and stored-record readers. Record construction and full transformer replacements reject an own `timeStamp` field.
+- Validate configuration and return synchronous results from callbacks. Invalid configuration and Promise or thenable callback results now throw.
+- Set up registrations before dispatch if they need to apply to the current event. Changes made during a callback apply to subsequent calls.
+- Update standalone browser and worker scripts, exports-only UMD loaders and TypeScript script namespaces to use `goLogs`.
+
+See the [1.x migration guide](docs/migration.md) for examples and compatibility details.
 
 ## Development
 
-Contributing requires Node.js 22.16 or later. This is separate from [consumer runtime support](#runtime-support).
+Use npm for development. Contributor tools require Node.js 22.16.0 or later. Contributor checks use TypeScript {{TYPESCRIPT_VERSION}}. See [Runtime support](#runtime-support) for consumer requirements.
 
 ```sh
 npm ci
@@ -662,20 +652,28 @@ npm run build
 npm test
 ```
 
-Edit `scripts/README.template.md` for this overview and `scripts/API.template.md` for the full API documentation. `npm run docs` generates `README.md` and `docs/API.md`, reusing the reference summary. Checks validate both outputs, metadata, Contents, cross-document links and API coverage, and execute source and installed-document examples. The build assembles the complete consumer package under `package/`, including its browser bundles, declarations and licence notices.
+Edit `scripts/README.template.md` and `scripts/API.template.md`. `npm run build` regenerates `README.md` and `docs/API.md`, then assembles the consumer package under `package/`, including the browser bundles in `package/dist/`. Use `npm run docs` for documentation-only updates.
 
-Set `GO_LOGS_NODE8` to an exact Node.js 8.0.0 executable, then run `npm run verify`. `verify:all` adds Chromium, Firefox and WebKit checks of both bundles and the README script-tag example from the same archive. The gate checks documentation, source coverage, declarations, build recovery, distribution artefacts, tooling and installed-package consumers.
+Set `GO_LOGS_NODE8` to an exact Node.js 8.0.0 consumer executable to run the standard gate.
 
-See the [contributor guide](https://github.com/fishgoldworks/go-logs/blob/master/CONTRIBUTING.md) for release candidates, local installation, build recovery and check responsibilities. The coverage badge reports executable source-line coverage measured by a successful `npm run coverage`; refresh it only after checking the candidate. It is distinct from branch and function coverage. The docs badge reports checked public API reference coverage. Neither measure guarantees correctness for every input. Optional-capability absence checks run before fresh imports and bundle loading; those simulations do not establish old-engine syntax support or historical-browser compatibility.
+```sh
+GO_LOGS_NODE8=/path/to/node-8.0.0 npm run verify
+```
+
+`npm run verify` checks lint, formatting, generated documentation and examples, source coverage, declarations, build recovery, tooling, package contents and installed consumers. `npm run verify:all` uses the same runtime setting and adds Chromium, Firefox and WebKit checks against the same archive, including both bundles and the README script-tag example. Install the pinned engines first with `npx playwright install chromium firefox webkit` (add `--with-deps` on Linux).
+
+The coverage badge measures executable source-line coverage. The documentation badge measures public API reference coverage. Neither badge guarantees correctness for every input.
+
+See the [development guide](https://github.com/fishgoldworks/go-logs/blob/master/CONTRIBUTING.md) for local installation, build recovery and candidate verification.
 
 ## Further reading
 
-- [Full API documentation](docs/API.md)
-- [Contributor guide](https://github.com/fishgoldworks/go-logs/blob/master/CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
-- [Migration guide](migration.md)
-- [Test guide](https://github.com/fishgoldworks/go-logs/blob/master/test/README.md)
-- [Benchmark guide](https://github.com/fishgoldworks/go-logs/blob/master/benchmarks/README.md)
+- [Full API documentation](docs/API.md) covers signatures, parameters, return values, errors and examples.
+- [Changelog](CHANGELOG.md) records release changes.
+- [Development guide](https://github.com/fishgoldworks/go-logs/blob/master/CONTRIBUTING.md) covers contributor setup, verification and release procedures.
+- [Migration guide](docs/migration.md) explains how to upgrade from 1.x.
+- [Test guide](https://github.com/fishgoldworks/go-logs/blob/master/test/README.md) describes the checks and what they cover.
+- [Benchmark guide](https://github.com/fishgoldworks/go-logs/blob/master/benchmarks/README.md) explains measurement commands, comparison settings and limits.
 
 ## Licence
 

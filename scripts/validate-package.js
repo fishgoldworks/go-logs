@@ -109,7 +109,7 @@ module.exports = function validate(directory) {
   );
   const documents = {};
 
-  for (const file of ['README.md', 'docs/API.md', 'CHANGELOG.md', 'migration.md']) {
+  for (const file of ['README.md', 'docs/API.md', 'CHANGELOG.md', 'docs/migration.md']) {
     const document = fs.readFileSync(path.join(directory, file), 'utf8');
 
     documents[file] = document;

@@ -8,7 +8,7 @@ Full API documentation for [{{NAME}} {{VERSION}}](../CHANGELOG.md).
 
 Full signatures, parameters, return values, errors, examples and behavioural contracts. See the [README](../README.md) for installation, usage and development.
 
-This reference covers **{{DOCS_TOTAL}} public API items**, including enumerable root exports, Logger instance methods, LogLevel navigation and constants, LogRequest fields, memory-handler methods, and async-delivery methods. Related aliases share a detailed entry and have separate linked summary rows. The default ES module import exposes the same root API.
+This reference covers **{{DOCS_TOTAL}} public API items**, including enumerable root exports, [`Logger`](#loggeroptions) instance methods, [`LogLevel`](#levelvalue-name) navigation and constants, [`LogRequest`](#logrequestdata) fields, memory-handler methods, and async-delivery methods. Related aliases share a detailed entry and have separate linked summary rows. The default ES module import exposes the same root API.
 
 `?` marks an optional argument; **—** means no explicit default. Parameters describe accepted JavaScript values, while [TypeScript](#typescript) describes declaration guarantees. `// =>` denotes a result or exception. API examples assume the named exports have been imported from `go-logs`, unless an import is shown.
 
@@ -25,7 +25,7 @@ This reference covers **{{DOCS_TOTAL}} public API items**, including enumerable 
 | --- | --- | --- |
 | [`Logger(options?)`](#loggeroptions) | Creates a synchronous logger with configurable severity, transformers, filters, message formatting and handlers. An existing instance is reused. | **`Logger`**<br><br>The supplied logger unchanged, or a new logger built from the options. |
 | [`new Logger(options?)`](#loggeroptions) | Creates a synchronous logger with configurable severity, transformers, filters, message formatting and handlers. Copies configuration when given an existing logger. | **`Logger`**<br><br>A new logger; when copying a logger, its configuration arrays are copied independently. |
-| [`LogLevel(value, name?)`](#levelvalue-name) | Creates a severity value with a finite numeric level and an optional name. An existing instance is reused. | **`LogLevel`**<br><br>The supplied [`LogLevel`](#levelvalue-name) unchanged, or a new level with read-only `value` and `name` fields. |
+| [`LogLevel(value, name?)`](#levelvalue-name) | Creates a severity value with a finite numeric level and an optional name. An existing instance is reused. | **`LogLevel`**<br><br>The supplied [`LogLevel`](#levelvalue-name) unchanged, or a new level with read-only [`value`](#levelvalue) and [`name`](#levelname) fields. |
 | [`new LogLevel(value, name?)`](#levelvalue-name) | Creates a severity value with a finite numeric level and an optional name. Requires a number or decimal numeric string. | **`LogLevel`**<br><br>A new level with read-only fields storing the finite numeric severity and optional name. |
 | [`LogRequest(data?)`](#logrequestdata) | Creates a log record with read-only fields while retaining payload references. An existing instance is reused. | **`LogRequest`**<br><br>The supplied request unchanged, or a new shallow record built from the input. |
 | [`new LogRequest(data?)`](#logrequestdata) | Creates a log record with read-only fields while retaining payload references. Always creates a fresh record. | **`LogRequest`**<br><br>A new shallow record; copying retains payload references. |
@@ -40,17 +40,17 @@ This reference covers **{{DOCS_TOTAL}} public API items**, including enumerable 
 | [`getLevel()`](#loggergetlevel) | Returns the minimum severity accepted by the logger. | **`LogLevel`**<br><br>The resolved threshold as a [`LogLevel`](#levelvalue-name) instance. |
 | [`setLevel(level)`](#loggersetlevellevel) | Sets the minimum severity accepted by the logger. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`isLevelEnabled(level)`](#loggerislevelenabledlevel) | Determines whether a severity meets the logger's current threshold. Evaluates severity only. | **`boolean`**<br><br>`true` if a valid, non-[`OFF`](#leveloff) severity meets an enabled threshold; otherwise `false`. |
-| [`getAllTransformers()`](#loggergetalltransformers) | Returns a snapshot of the registered transformers in order. | **`LogTransformer[]`**<br><br>A new mutable array containing the registered transformer functions. |
+| [`getAllTransformers()`](#loggergetalltransformers) | Returns a snapshot of the registered transformers in order. | **[`LogTransformer[]`](#record-transformations-and-output-consumption)**<br><br>A new mutable array containing the registered transformer functions. |
 | [`addTransformer(transformer)`](#loggeraddtransformertransformer) | Adds a synchronous transformer after the existing registrations. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`removeTransformer(transformer?)`](#loggerremovetransformertransformer) | Removes the first registration matching the supplied transformer. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`clearTransformers()`](#loggercleartransformers) | Removes all transformer registrations for subsequent calls. | **`this`**<br><br>The same logger instance, for chaining. |
-| [`getAllFilters()`](#loggergetallfilters) | Returns a snapshot of the registered filters in order. | **`LogFilter[]`**<br><br>A new mutable array containing the registered filter functions. |
+| [`getAllFilters()`](#loggergetallfilters) | Returns a snapshot of the registered filters in order. | **[`LogFilter[]`](#typescript)**<br><br>A new mutable array containing the registered filter functions. |
 | [`addFilter(filter)`](#loggeraddfilterfilter) | Adds a synchronous filter after the existing registrations. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`removeFilter(filter?)`](#loggerremovefilterfilter) | Removes the first registration matching the supplied filter. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`clearFilters()`](#loggerclearfilters) | Removes all filter registrations for subsequent calls. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`getFormatter()`](#loggergetformatter) | Returns the current message formatter. | **`Function \| null`** — `(request) => unknown`<br><br>The current formatter, or `null` when none is configured. |
 | [`setFormatter(formatter?)`](#loggersetformatterformatter) | Sets or removes the message formatter. | **`this`**<br><br>The same logger instance, for chaining. |
-| [`getAllHandlers()`](#loggergetallhandlers) | Returns a snapshot of the registered handlers in order. | **`LogHandler[]`**<br><br>A new mutable array containing the registered handler functions. |
+| [`getAllHandlers()`](#loggergetallhandlers) | Returns a snapshot of the registered handlers in order. | **[`LogHandler[]`](#typescript)**<br><br>A new mutable array containing the registered handler functions. |
 | [`addHandler(handler)`](#loggeraddhandlerhandler) | Adds a synchronous handler after the existing registrations. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`removeHandler(handler?)`](#loggerremovehandlerhandler) | Removes the first registration matching the supplied handler. | **`this`**<br><br>The same logger instance, for chaining. |
 | [`clearHandlers()`](#loggerclearhandlers) | Removes all handler registrations for subsequent calls. | **`this`**<br><br>The same logger instance, for chaining. |
@@ -120,7 +120,7 @@ Access through [`LogLevel`](#levelvalue-name), for example [`LogLevel.INFO`](#le
 <!-- prettier-ignore -->
 | API | Description | Returns |
 | --- | --- | --- |
-| [`valueOf()`](#levelvalueof) | Returns the finite numeric severity of the level. | **`number`**<br><br>The number stored in the level's `value` field. |
+| [`valueOf()`](#levelvalueof) | Returns the finite numeric severity of the level. | **`number`**<br><br>The number stored in the level's [`value`](#levelvalue) field. |
 | [`value`](#levelvalue) | Readonly finite number for the severity. Value: `number`. | — |
 | [`name`](#levelname) | Readonly optional string, null, or undefined display name. Value: `string \| null \| undefined`. | — |
 
@@ -146,7 +146,7 @@ Read from a [`LogRequest`](#logrequestdata), for example `request.message`. Fiel
 | API | Description | Returns |
 | --- | --- | --- |
 | [`memory(request)`](#memoryrequest) | Stores a log record in the bounded history. | **`void`**<br><br>No result (`undefined`); the record is retained by reference. |
-| [`getRecords()`](#memorygetrecords) | Returns a snapshot of retained log records in insertion order. | **`LoggingRequest[]`**<br><br>A new mutable array of the retained record references. |
+| [`getRecords()`](#memorygetrecords) | Returns a snapshot of retained log records in insertion order. | **[`LoggingRequest[]`](#typescript)**<br><br>A new mutable array of the retained record references. |
 | [`clear()`](#memoryclear) | Removes all records from the retained history. | **`void`**<br><br>No result (`undefined`); buffered record references are released. |
 
 Use the function returned by [`createMemoryHandler()`](#creatememoryhandleroptions), for example `memory.getRecords()`. Invoke the returned handler directly; for example `memory(request)`.
@@ -158,7 +158,7 @@ Use the function returned by [`createMemoryHandler()`](#creatememoryhandleroptio
 | --- | --- | --- |
 | [`consume(output)`](#deliveryconsumeoutput) | Admits an output synchronously; throws if closed or full. | **`void`**<br><br>No result (`undefined`); admission is not delivery acknowledgement. |
 | [`drain()`](#deliverydrain) | Waits for the captured accepted prefix and reports cumulative results. | **`Promise<AsyncDeliveryReport>`**<br><br>Frozen counts and optional latest failure; destination failures fulfill reports. |
-| [`close()`](#deliveryclose) | Stops admission immediately; waits for the final prefix. | **`Promise<AsyncDeliveryReport>`**<br><br>The same final report Promise on every call. |
+| [`close()`](#deliveryclose) | Stops admission immediately; waits for the final prefix. | **[`Promise<AsyncDeliveryReport>`](#deliverydrain)**<br><br>The same final report Promise on every call. |
 
 Use the object returned by [`createAsyncDelivery()`](#createasyncdeliverysend-options), for example `delivery.consume(output)`.
 
@@ -177,8 +177,8 @@ Creates a synchronous logger with configurable severity, transformers, filters, 
 | --- | --- | --- | --- |
 | `options?` | Plain object, Logger, or nullish | Defaults | Optional name, level, transformers, filters, handlers, formatter, and context. Nullish uses defaults. |
 | `options.name?` | `unknown` | `null` | String-converted; nullish clears the name. |
-| `options.level?` | LogLevel, finite number, or recognised string | `LogLevel.ALL` | Minimum severity; explicit invalid values including null throw. |
-| `options.transformers?` | Readonly `LogTransformer[]` or nullish | Empty array | Ordered record transformations before global filters. |
+| `options.level?` | [`LogLevel`](#levelvalue-name), finite number, or recognised string | [`LogLevel.ALL`](#levelall) | Minimum severity; explicit invalid values including null throw. |
+| `options.transformers?` | Readonly [`LogTransformer[]`](#record-transformations-and-output-consumption) or nullish | Empty array | Ordered record transformations before global filters. |
 | `options.filters?` | Function[] or nullish | `[]` | Ordered synchronous predicates. |
 | `options.handlers?` | Function[] or nullish | `[]` | Ordered synchronous handlers. |
 | `options.formatter?` | Function or nullish | `null` | Synchronous request-to-message formatter. |
@@ -214,7 +214,7 @@ new Logger().info("no destination");  // => false; this logger has no handlers
 
 ### `LogLevel(value, name?)`
 
-Creates a severity value with a finite numeric level and an optional name. A factory call with an existing `LogLevel` reuses it. `new LogLevel(existingLevel)` is not supported. Use `LogLevel.get()` to resolve built-in names; this constructor accepts numbers and decimal numeric strings.
+Creates a severity value with a finite numeric level and an optional name. A factory call with an existing `LogLevel` reuses it. `new LogLevel(existingLevel)` is not supported. Use [`LogLevel.get()`](#levelgetinput) to resolve built-in names; this constructor accepts numbers and decimal numeric strings.
 
 **Construction:** `new LogLevel(value, name?)`.
 
@@ -223,10 +223,10 @@ Creates a severity value with a finite numeric level and an optional name. A fac
 <!-- prettier-ignore -->
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `value` | Finite number, decimal numeric string, or existing `LogLevel` | — | Numeric severity; an existing `LogLevel` is accepted only by the factory form. Built-in names are resolved by `LogLevel.get`, not this constructor. |
+| `value` | Finite number, decimal numeric string, or existing `LogLevel` | — | Numeric severity; an existing `LogLevel` is accepted only by the factory form. Built-in names are resolved by [`LogLevel.get`](#levelgetinput), not this constructor. |
 | `name?` | `string`, `null`, or `undefined` | `undefined` | Optional display name. |
 
-**Returns:** `LogLevel` — The supplied `LogLevel` unchanged, or a new level with read-only `value` and `name` fields.
+**Returns:** `LogLevel` — The supplied `LogLevel` unchanged, or a new level with read-only [`value`](#levelvalue) and [`name`](#levelname) fields.
 
 **Errors**
 
@@ -246,7 +246,7 @@ NOTICE.value;  // => 350
 
 ### `LogRequest(data?)`
 
-Creates a log record with read-only fields while retaining payload references. A factory call with an existing request reuses it; `new` creates a copy. Nested values remain mutable. Direct construction allows omitted fields and arbitrary `params`; logger-created records have a `LogLevel`, parameter array and numeric timestamp.
+Creates a log record with read-only fields while retaining payload references. A factory call with an existing request reuses it; `new` creates a copy. Nested values remain mutable. Direct construction allows omitted fields and arbitrary [`params`](#requestparams); logger-created records have a [`LogLevel`](#levelvalue-name), parameter array and numeric timestamp.
 
 **Construction:** `new LogRequest(data?)`.
 
@@ -255,9 +255,9 @@ Creates a log record with read-only fields while retaining payload references. A
 <!-- prettier-ignore -->
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `data?` | LogRequestData or nullish | Empty record | Optional message, level, params, timestamp, loggerName, and context. |
+| `data?` | `LogRequestData` or nullish | Empty record | Optional [`message`](#requestmessage), [`level`](#requestlevel), [`params`](#requestparams), [`timestamp`](#requesttimestamp), [`loggerName`](#requestloggername), and [`context`](#requestcontext). |
 | `data.message?` | `unknown` | `undefined` | Preserved by reference. |
-| `data.level?` | LogLevelInput or null | `undefined` | Resolved when supplied; explicit null remains null. |
+| `data.level?` | [`LogLevelInput`](#loggersetlevellevel) or null | `undefined` | Resolved when supplied; explicit null remains null. |
 | `data.params?` | `unknown` | `undefined` | Direct construction preserves the original value. |
 | `data.timestamp?` | Finite number, valid Date/string, or null | `Date.now()` | Milliseconds since epoch; null stays null. |
 | `data.loggerName?` | `unknown` | Omitted | String-converted unless nullish. |
@@ -351,7 +351,7 @@ Returns the minimum severity accepted by the logger.
 
 No parameters.
 
-**Returns:** `LogLevel` — The resolved threshold as a `LogLevel` instance.
+**Returns:** [`LogLevel`](#levelvalue-name) — The resolved threshold as a [`LogLevel`](#levelvalue-name) instance.
 
 **Examples**
 
@@ -367,14 +367,14 @@ logger.getLevel() === LogLevel.ALL;  // => true
 
 ### `setLevel(level)`
 
-Sets the minimum severity accepted by the logger. `LogLevel.OFF` disables logging. Configuration changes affect subsequent calls.
+Sets the minimum severity accepted by the logger. [`LogLevel.OFF`](#leveloff) disables logging. Configuration changes affect subsequent calls.
 
 **Parameters**
 
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `level` | `LogLevelInput` | Minimum severity; built-in name, LogLevel, finite number, or decimal numeric string. |
+| `level` | `LogLevelInput` | Minimum severity; built-in name, [`LogLevel`](#levelvalue-name), finite number, or decimal numeric string. |
 
 **Returns:** `this` — the same logger instance, for chaining.
 
@@ -408,7 +408,7 @@ Determines whether a severity meets the logger's current threshold. This checks 
 | --- | --- | --- |
 | `level` | `unknown` | Candidate severity. |
 
-**Returns:** `boolean` — `true` if a valid, non-`OFF` severity meets an enabled threshold; otherwise `false`.
+**Returns:** `boolean` — `true` if a valid, non-[`OFF`](#leveloff) severity meets an enabled threshold; otherwise `false`.
 
 **Errors**
 
@@ -438,7 +438,7 @@ Returns a snapshot of the registered transformers in order. Changing the returne
 
 No parameters.
 
-**Returns:** `LogTransformer[]` — A new mutable array containing the registered transformer functions.
+**Returns:** [`LogTransformer[]`](#record-transformations-and-output-consumption) — A new mutable array containing the registered transformer functions.
 
 **Examples**
 
@@ -542,7 +542,7 @@ Returns a snapshot of the registered filters in order. Changing the returned arr
 
 No parameters.
 
-**Returns:** `LogFilter[]` — A new mutable array containing the registered filter functions.
+**Returns:** [`LogFilter[]`](#typescript) — A new mutable array containing the registered filter functions.
 
 **Examples**
 
@@ -701,7 +701,7 @@ Returns a snapshot of the registered handlers in order. Changing the returned ar
 
 No parameters.
 
-**Returns:** `LogHandler[]` — A new mutable array containing the registered handler functions.
+**Returns:** [`LogHandler[]`](#typescript) — A new mutable array containing the registered handler functions.
 
 **Examples**
 
@@ -808,7 +808,7 @@ Creates an independently configurable logger with merged context. Own enumerable
 | --- | --- | --- |
 | `context` | Plain object | Own enumerable string and symbol keys shallow-merge over current context. |
 
-**Returns:** `Logger` — A new base `Logger` with copied configuration arrays and merged, shallow-frozen context.
+**Returns:** [`Logger`](#loggeroptions) — A new base [`Logger`](#loggeroptions) with copied configuration arrays and merged, shallow-frozen context.
 
 **Errors**
 
@@ -843,7 +843,7 @@ Logs a message synchronously through the configured transformers, filters, messa
 <!-- prettier-ignore -->
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `level` | `LogLevelInput` | — | Candidate severity. |
+| `level` | [`LogLevelInput`](#loggersetlevellevel) | — | Candidate severity. |
 | `message?` | `unknown` | `undefined` | Message, including function values as ordinary data. |
 | `...params` | `unknown[]` | `[]` | Additional values retained in the request parameter array. |
 
@@ -886,7 +886,7 @@ Logs a message synchronously, creating its payload only after the initial loggin
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `level` | `LogLevelInput` | Candidate severity. |
+| `level` | [`LogLevelInput`](#loggersetlevellevel) | Candidate severity. |
 | `factory` | Synchronous function | No arguments; called with the logger as `this`; must return a plain object with own `message` and optional params array. |
 
 **Returns:** `boolean` — `true` if at least one registered handler is invoked and dispatch completes; otherwise `false`.
@@ -920,7 +920,7 @@ calls;                             // => 1
 
 ### `trace(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.TRACE` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+Logs a message synchronously at [`LogLevel.TRACE`](#leveltrace) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
 
 **Aliases:** `trace(message?, ...params)`.
 
@@ -953,7 +953,7 @@ logger.trace("example");  // => true
 
 ### `debug(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.DEBUG` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+Logs a message synchronously at [`LogLevel.DEBUG`](#leveldebug) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
 
 **Aliases:** `debug(message?, ...params)`.
 
@@ -986,7 +986,7 @@ logger.debug("example");  // => true
 
 ### `info(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.INFO` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+Logs a message synchronously at [`LogLevel.INFO`](#levelinfo) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
 
 **Aliases:** `info(message?, ...params)`.
 
@@ -1019,7 +1019,7 @@ logger.info("example");  // => true
 
 ### `warn(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.WARN` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+Logs a message synchronously at [`LogLevel.WARN`](#levelwarn) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
 
 **Aliases:** `warn(message?, ...params)`.
 
@@ -1052,7 +1052,7 @@ logger.warn("example");  // => true
 
 ### `error(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.ERROR` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
+Logs a message synchronously at [`LogLevel.ERROR`](#levelerror) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event.
 
 **Aliases:** `error(message?, ...params)`.
 
@@ -1085,7 +1085,7 @@ logger.error("example");  // => true
 
 ### `fatal(message?, ...params)`
 
-Logs a message synchronously at `LogLevel.FATAL` severity. Uses the same filters, formatter and handlers as `log()`. Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event. This method does not terminate the process.
+Logs a message synchronously at [`LogLevel.FATAL`](#levelfatal) severity. Uses the same filters, formatter and handlers as [`log()`](#loggerloglevel-message-params). Severity or filter rejection and having no handlers return `false`. A handler return value does not veto dispatch. `true` does not confirm external persistence or that a destination-local wrapper forwarded the event. This method does not terminate the process.
 
 **Aliases:** `fatal(message?, ...params)`.
 
@@ -1118,11 +1118,11 @@ logger.fatal("example");  // => true
 
 ### `defaultLogger`
 
-The shared default Logger instance used by named logging functions. The package root and focused `go-logs/defaultLogger` entry expose the same real instance, initialized by the end of their evaluation. Each separately loaded package copy or standalone bundle owns its own default.
+The shared default [`Logger`](#loggeroptions) instance used by named logging functions. The package root and focused `go-logs/defaultLogger` entry expose the same real instance, initialized by the end of their evaluation. Each separately loaded package copy or standalone bundle owns its own default.
 
-It initially has the name `default`, threshold `LogLevel.ALL`, and one console handler. Configuration changes affect subsequent named calls. Clearing handlers remains effective; later access does not reinstall them. Independent Logger instances keep their own configuration.
+It initially has the name `default`, threshold [`LogLevel.ALL`](#levelall), and one console handler. Configuration changes affect subsequent named calls. Clearing handlers remains effective; later access does not reinstall them. Independent [`Logger`](#loggeroptions) instances keep their own configuration.
 
-**Type:** `Logger`. Configure this instance through its methods; assigning another object to a CommonJS export does not replace the internal default.
+**Type:** [`Logger`](#loggeroptions). Configure this instance through its methods; assigning another object to a CommonJS export does not replace the internal default.
 
 **Examples**
 
@@ -1135,9 +1135,9 @@ defaultLogger instanceof Logger;  // => true
 info("Application started");      // => true
 ```
 
-Application code owns shared-default configuration. Reusable components can accept or construct explicit logger instances for isolation. Named logging functions ignore their caller's `this`, invoke callbacks with the default logger as receiver, and consult the current Logger prototype method at invocation. They retain the former default delegates' behavior: an own method override on the default instance does not replace the corresponding named function's prototype dispatch; internal instance-method calls retain their usual lookup rules.
+Application code owns shared-default configuration. Reusable components can accept or construct explicit logger instances for isolation. Named logging functions ignore their caller's `this`, invoke callbacks with the default logger as receiver, and consult the current [`Logger`](#loggeroptions) prototype method at invocation. They retain the former default delegates' behavior: an own method override on the default instance does not replace the corresponding named function's prototype dispatch; internal instance-method calls retain their usual lookup rules.
 
-The constructor has no default-instance delegates or `getDefault()` method. See [migration.md](../migration.md#explicit-default-logger-access) for replacements.
+The constructor has no default-instance delegates or `getDefault()` method. See [upgrading default logger access](migration.md#explicit-default-logger-access) for replacements.
 
 Focused logging functions may create the same default lazily on first use. Independent `go-logs/Logger` and `go-logs/LogLevel` imports do not construct it. Default construction initializes in-memory fields and handler registrations without reading or writing the console. Errors during that initialization now surface while loading the root or instance entry. See [runtime support](../README.md#runtime-support) for required native APIs.
 
@@ -1149,14 +1149,14 @@ Import these functions from `go-logs`. The logging functions use the [default lo
 
 ### `consoleHandler(request)`
 
-Writes the message and parameters to the console method for the request's level. It falls back to `console.log` when the selected method is unavailable; `fatal` uses `console.error`. No logger-name or context prefix is added. The console object and its methods are optional: imports succeed without them, and the handler does nothing when no usable output exists.
+Writes the message and parameters to the console method for the request's level. It falls back to `console.log` when the selected method is unavailable. [`LogLevel.FATAL`](#levelfatal) uses `console.error`. No logger-name or context prefix is added. The console object and its methods are optional: imports succeed without them, and the handler does nothing when no usable output exists.
 
 **Parameters**
 
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `request` | `LoggingRequest` | Resolved logger-created record. |
+| `request` | [`LoggingRequest`](#typescript) | Resolved logger-created record. |
 
 **Returns:** `void` — No result (`undefined`); the console method's return value is ignored.
 
@@ -1172,7 +1172,7 @@ const logger = new Logger({ handlers: [consoleHandler] });
 logger.info("ready");  // => true
 ```
 
-**Notes:** No name or context prefix is added. `fatal` routes to `console.error`.
+**Notes:** No name or context prefix is added. [`LogLevel.FATAL`](#levelfatal) routes to `console.error`.
 
 ---
 
@@ -1187,7 +1187,7 @@ Creates a handler that applies destination-local severity, filtering and message
 | --- | --- | --- | --- |
 | `handler` | Synchronous function | — | Underlying request handler. |
 | `options?` | Plain object or nullish | No local rules | Optional `level`, `filter`, and `formatter`; captured at creation. |
-| `options.level?` | `LogLevelInput` | No threshold | Local minimum; OFF disables this destination. |
+| `options.level?` | [`LogLevelInput`](#loggersetlevellevel) | No threshold | Local minimum; OFF disables this destination. |
 | `options.filter?` | Synchronous function or nullish | None | Predicate after local severity. |
 | `options.formatter?` | Synchronous function or nullish | None | Request-to-message formatter after local filter. |
 
@@ -1226,9 +1226,9 @@ Creates a handler with local record transformations, filtering, output formattin
 | --- | --- | --- | --- |
 | `formatter` | `LogOutputFormatter<Output>` | — | Required record-to-output callback; its return never replaces the message. |
 | `options` | Plain object | — | Local controls and required output consumer. |
-| `options.level?` | `LogLevelInput` | No threshold | Destination severity; OFF skips the entire local pipeline. |
-| `options.transformers?` | Readonly `LogTransformer[]` or nullish | None | Ordered record transformations before the local filter. |
-| `options.filter?` | `LogFilter` or nullish | None | Predicate after local transformations. |
+| `options.level?` | [`LogLevelInput`](#loggersetlevellevel) | No threshold | Destination severity; OFF skips the entire local pipeline. |
+| `options.transformers?` | Readonly [`LogTransformer[]`](#record-transformations-and-output-consumption) or nullish | None | Ordered record transformations before the local filter. |
+| `options.filter?` | [`LogFilter`](#typescript) or nullish | None | Predicate after local transformations. |
 | `options.consume` | `LogConsumer<Output>` | — | Receives `(output, finalLocalRecord)` and performs an application-defined synchronous action. |
 
 **Returns:** `Function` — `(request) => void` — An ordinary handler registered with the logger or invoked directly with a complete valid record.
@@ -1280,7 +1280,7 @@ consumed;                                                                 // => 
 
 ### `createAsyncDelivery(send, options?)`
 
-Creates an optional bounded FIFO for asynchronous output delivery. Logger dispatch and output consumption remain synchronous; successful admission does not acknowledge external delivery. Use the factory from the root, default namespace, `go-logs/createAsyncDelivery`, or its documented source import.
+Creates an optional bounded FIFO for asynchronous output delivery. [`Logger`](#loggeroptions) dispatch and output consumption remain synchronous; successful admission does not acknowledge external delivery. Use the factory from the root, default namespace, `go-logs/createAsyncDelivery`, or its documented source import.
 
 **Parameters**
 
@@ -1291,7 +1291,7 @@ Creates an optional bounded FIFO for asynchronous output delivery. Logger dispat
 | `options?` | Plain object or nullish | Default options | Captured at construction. Null-prototype and cross-realm plain objects are accepted. Unknown JavaScript keys are ignored. |
 | `options.capacity?` | Integer 1..4294967295 | 100 | Maximum admitted outputs including the active send. Count, not bytes; no array of this size is preallocated. Capacity is read once, including an inherited value under the existing plain-object convention. |
 
-**Returns:** `AsyncDelivery<Output>` — Detached `consume`, `drain` and `close` functions, sharing one adapter's state. Different adapters progress independently.
+**Returns:** `AsyncDelivery<Output>` — Detached [`consume`](#deliveryconsumeoutput), [`drain`](#deliverydrain) and [`close`](#deliveryclose) functions, sharing one adapter's state. Different adapters progress independently.
 
 **Errors**
 
@@ -1369,7 +1369,7 @@ Creates a handler that retains a bounded history of log records. Register it wit
 | `options?` | Plain object or nullish | Default options | Optional capacity. |
 | `options.capacity?` | Integer 1..4294967295 | 100 | Maximum number of retained records, not bytes. |
 
-**Returns:** `Function` — `(request) => void` — A synchronous handler with `getRecords()` and `clear()` methods.
+**Returns:** `Function` — `(request) => void` — A synchronous handler with [`getRecords()`](#memorygetrecords) and [`clear()`](#memoryclear) methods.
 
 **Errors**
 
@@ -1401,7 +1401,7 @@ memory.getRecords().map(record => record.message);  // => ["saved", "finished"]
 
 ## LogLevel static members
 
-`LogLevel.values` is a protected property holding a frozen array. The `LogLevel.OFF` through `LogLevel.FATAL` properties are ordinary writable properties; use them as references rather than reassigning them. Reassignment does not rebuild the internal level lookup. Individual level objects have protected `value` and `name` fields.
+[`LogLevel.values`](#levelvalues) is a protected property holding a frozen array. The [`LogLevel.OFF`](#leveloff) through [`LogLevel.FATAL`](#levelfatal) properties are ordinary writable properties; use them as references rather than reassigning them. Reassignment does not rebuild the internal level lookup. Individual level objects have protected [`value`](#levelvalue) and [`name`](#levelname) fields.
 
 Access through [`LogLevel`](#levelvalue-name), for example `LogLevel.INFO` or `LogLevel.get("info")`.
 
@@ -1409,7 +1409,7 @@ Access through [`LogLevel`](#levelvalue-name), for example `LogLevel.INFO` or `L
 
 ### `values`
 
-Readonly, frozen LogLevel[] ordered from OFF to FATAL. This is not a registry for custom levels.
+Readonly, frozen [`LogLevel`](#levelvalue-name)[] ordered from OFF to FATAL. This is not a registry for custom levels.
 
 ---
 
@@ -1417,7 +1417,7 @@ Readonly, frozen LogLevel[] ordered from OFF to FATAL. This is not a registry fo
 
 ### `OFF`
 
-Built-in LogLevel with protected instance fields, numeric value `0` and name `"off"`. OFF disables dispatch.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `0` and name `"off"`. OFF disables dispatch.
 
 ---
 
@@ -1425,7 +1425,7 @@ Built-in LogLevel with protected instance fields, numeric value `0` and name `"o
 
 ### `ALL`
 
-Built-in LogLevel with protected instance fields, numeric value `1` and name `"all"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `1` and name `"all"`.
 
 ---
 
@@ -1433,7 +1433,7 @@ Built-in LogLevel with protected instance fields, numeric value `1` and name `"a
 
 ### `TRACE`
 
-Built-in LogLevel with protected instance fields, numeric value `100` and name `"trace"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `100` and name `"trace"`.
 
 ---
 
@@ -1441,7 +1441,7 @@ Built-in LogLevel with protected instance fields, numeric value `100` and name `
 
 ### `DEBUG`
 
-Built-in LogLevel with protected instance fields, numeric value `200` and name `"debug"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `200` and name `"debug"`.
 
 ---
 
@@ -1449,7 +1449,7 @@ Built-in LogLevel with protected instance fields, numeric value `200` and name `
 
 ### `INFO`
 
-Built-in LogLevel with protected instance fields, numeric value `300` and name `"info"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `300` and name `"info"`.
 
 ---
 
@@ -1457,7 +1457,7 @@ Built-in LogLevel with protected instance fields, numeric value `300` and name `
 
 ### `WARN`
 
-Built-in LogLevel with protected instance fields, numeric value `400` and name `"warn"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `400` and name `"warn"`.
 
 ---
 
@@ -1465,7 +1465,7 @@ Built-in LogLevel with protected instance fields, numeric value `400` and name `
 
 ### `ERROR`
 
-Built-in LogLevel with protected instance fields, numeric value `500` and name `"error"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `500` and name `"error"`.
 
 ---
 
@@ -1473,7 +1473,7 @@ Built-in LogLevel with protected instance fields, numeric value `500` and name `
 
 ### `FATAL`
 
-Built-in LogLevel with protected instance fields, numeric value `600` and name `"fatal"`.
+Built-in [`LogLevel`](#levelvalue-name) with protected instance fields, numeric value `600` and name `"fatal"`.
 
 Built-in console routing follows each level's name. Unknown custom names and unavailable console methods fall back to `console.log`; `FATAL` uses `console.error`. Methods are looked up at call time with the console as receiver. If no callable output method exists, console output is a no-op.
 
@@ -1488,7 +1488,7 @@ Returns the built-in level matching a name, numeric value or built-in instance. 
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `input` | `unknown` | LogLevel, built-in name, finite number, or decimal numeric string. |
+| `input` | `unknown` | [`LogLevel`](#levelvalue-name), built-in name, finite number, or decimal numeric string. |
 
 **Returns:** `LogLevel | undefined` — The matching built-in level, or `undefined` when no built-in matches.
 
@@ -1499,7 +1499,7 @@ Returns the built-in level matching a name, numeric value or built-in instance. 
 LogLevel.get("info") === LogLevel.INFO;  // => true
 ```
 
-**Notes:** Custom LogLevel objects are not looked up by identity.
+**Notes:** Custom [`LogLevel`](#levelvalue-name) objects are not looked up by identity.
 
 ---
 
@@ -1514,7 +1514,7 @@ Returns the closest built-in level strictly above the supplied severity. Accepts
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `input` | `unknown` | LogLevel, built-in name, finite number, or decimal numeric string. |
+| `input` | `unknown` | [`LogLevel`](#levelvalue-name), built-in name, finite number, or decimal numeric string. |
 
 **Returns:** `LogLevel | undefined` — The next higher built-in level, or `undefined` for unrecognised input or the upper boundary.
 
@@ -1542,7 +1542,7 @@ Returns the closest built-in level strictly below the supplied severity. Accepts
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `input` | `unknown` | LogLevel, built-in name, finite number, or decimal numeric string. |
+| `input` | `unknown` | [`LogLevel`](#levelvalue-name), built-in name, finite number, or decimal numeric string. |
 
 **Returns:** `LogLevel | undefined` — The next lower built-in level, or `undefined` for unrecognised input or the lower boundary.
 
@@ -1573,7 +1573,7 @@ Returns the finite numeric severity of the level. Numeric coercion uses the same
 
 No parameters.
 
-**Returns:** `number` — The number stored in the level's `value` field.
+**Returns:** `number` — The number stored in the level's [`value`](#levelvalue) field.
 
 **Examples**
 
@@ -1616,7 +1616,7 @@ Readonly, enumerable own message value; `undefined` when omitted from constructo
 
 ### `level`
 
-Readonly, enumerable own LogLevel, null, or undefined; logger-created records always hold a LogLevel.
+Readonly, enumerable own [`LogLevel`](#levelvalue-name), null, or undefined; logger-created records always hold a [`LogLevel`](#levelvalue-name).
 
 ---
 
@@ -1736,11 +1736,11 @@ report.lastFailure.reason === reason;  // => true
 
 ### `close()`
 
-Stops admission synchronously and captures the final accepted prefix. Repeated calls return the same Promise, including after settlement. It fulfills the same cumulative report contract as `drain()` even when sends fail.
+Stops admission synchronously and captures the final accepted prefix. Repeated calls return the same Promise, including after settlement. It fulfills the same cumulative report contract as [`drain()`](#deliverydrain) even when sends fail.
 
 **Parameters:** None.
 
-**Returns:** `Promise<AsyncDeliveryReport>` — The cached final report Promise.
+**Returns:** [`Promise<AsyncDeliveryReport>`](#deliverydrain) — The cached final report Promise.
 
 **Errors**
 
@@ -1767,7 +1767,7 @@ try {
 child.removeHandler(output);
 ```
 
-Removing a handler or copying a logger does not close the adapter. A shared adapter's owner should detach all producers, then await `close()` and inspect the report. Closing does not unregister handlers, cancel delivery, flush or dispose the transport, close a socket or install process hooks. Finish transport-specific lifecycle work separately. Awaiting this adapter's `drain()` or `close()` from inside its own sender is unsupported: it would wait for that sender itself.
+Removing a handler or copying a logger does not close the adapter. A shared adapter's owner should detach all producers, then await `close()` and inspect the report. Closing does not unregister handlers, cancel delivery, flush or dispose the transport, close a socket or install process hooks. Finish transport-specific lifecycle work separately. Awaiting this adapter's [`drain()`](#deliverydrain) or `close()` from inside its own sender is unsupported: it would wait for that sender itself.
 
 ---
 
@@ -1784,7 +1784,7 @@ Stores a log record in the bounded history. Replaces the oldest record when capa
 <!-- prettier-ignore -->
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `request` | `LoggingRequest` | Record to retain. |
+| `request` | [`LoggingRequest`](#typescript) | Record to retain. |
 
 **Returns:** `void` — No result (`undefined`); the record is retained by reference.
 
@@ -1810,7 +1810,7 @@ Returns a snapshot of retained log records in insertion order. Changing the arra
 
 No parameters.
 
-**Returns:** `LoggingRequest[]` — A new mutable array of the retained record references.
+**Returns:** [`LoggingRequest[]`](#typescript) — A new mutable array of the retained record references.
 
 **Examples**
 
@@ -1943,9 +1943,9 @@ logger.setFormatter(null);                 // remove the formatter
 
 Global filters see the record after global transformations and before global message formatting. If that message formatting changes the message, handlers see a separate request with the same timestamp and parameter array as its input. An identity message formatter reuses its input record, including for `NaN`; changing `0` to `-0` is treated as a real change.
 
-If the formatter embeds all parameters into its message, choose a handler that outputs only `request.message` to avoid printing those parameters twice. Formatting does not silently discard parameters.
+If the formatter embeds all parameters into its message, choose a handler that outputs only [`request.message`](#requestmessage) to avoid printing those parameters twice. Formatting does not silently discard parameters.
 
-Message replacement preserves `params` and bound `context`. Handlers that serialize or redact records must apply that policy to all fields they output. Object parameters are additional event values and are not automatically merged into context.
+Message replacement preserves [`params`](#requestparams) and bound [`context`](#requestcontext). Handlers that serialize or redact records must apply that policy to all fields they output. Object parameters are additional event values and are not automatically merged into context.
 
 ### Avoiding expensive payload construction
 
@@ -1965,12 +1965,12 @@ if (isLevelEnabled(LogLevel.DEBUG)) {
 }
 ```
 
-`isLevelEnabled(level)` checks **only severity**. It does not call filters, formatters, or handlers and does not guarantee delivery. It can return `true` for a logger with no handlers. Function-valued messages are logged as data; the logger never invokes them as implicit lazy factories.
+[`isLevelEnabled(level)`](#loggerislevelenabledlevel) checks **only severity**. It does not call filters, formatters, or handlers and does not guarantee delivery. It can return `true` for a logger with no handlers. Function-valued messages are logged as data; the logger never invokes them as implicit lazy factories.
 
 ### Lazy logging
 
-Use `logLazy(level, factory)` for one entry whose message or parameters are
-expensive to construct. Keep `isLevelEnabled()` for several entries sharing diagnostic
+Use [`logLazy(level, factory)`](#loggerloglazylevel-factory) for one entry whose message or parameters are
+expensive to construct. Keep [`isLevelEnabled()`](#loggerislevelenabledlevel) for several entries sharing diagnostic
 preparation. Cheap messages and already-available values should use ordinary
 logging methods.
 
@@ -2000,8 +2000,8 @@ calculations;                      // => 1
 
 <!-- prettier-ignore-end -->
 
-The same operation is available as `defaultLogger.logLazy()` and the package-level
-`logLazy` export. A factory receives no arguments and has the logger as `this`.
+The same operation is available as [`defaultLogger.logLazy()`](#loggerloglazylevel-factory) and the package-level
+[`logLazy`](#loggerloglazylevel-factory) export. A factory receives no arguments and has the logger as `this`.
 It must return a plain object with its **own `message` property** (even for an
 undefined message) and optional `params` array. The array is retained by reference;
 an omitted/undefined array creates a fresh empty array. Null/non-array parameters
@@ -2015,8 +2015,8 @@ continue to run even when there are no handlers; the call then returns false.
 Configuration and logger metadata are captured before factory execution, so
 reentrant calls see changes while the outer event keeps its original snapshot.
 The timestamp is sampled when constructing the record, after the factory returns.
-`logLazy()` is a separate entry point sharing the base pipeline, not a call to a
-possibly overridden `log()`. Subclasses changing emission behaviour must override
+[`logLazy()`](#loggerloglazylevel-factory) is a separate entry point sharing the base pipeline, not a call to a
+possibly overridden [`log()`](#loggerloglevel-message-params). Subclasses changing emission behaviour must override
 both entry points; configured transformers/filters/message formatters/handlers apply to both.
 
 Factory/getter exceptions propagate, and Promise/thenable factory results are
@@ -2025,15 +2025,15 @@ work. Function-valued ordinary messages remain data, not implicit factories.
 
 ### Record transformations and output consumption
 
-The pipeline is severity admission and configuration capture, record creation, global transformers, global filters, the retained global **message formatter**, then each registered handler. An output handler applies its own severity, local transformers, local filter, **output formatter**, then **output consumer**. Global rejection stops all destinations; local rejection affects one. Transformation errors propagate even when a later content filter would reject the event. Severity remains the early gate; `isLevelEnabled` evaluates no pipeline callbacks.
+The pipeline is severity admission and configuration capture, record creation, global transformers, global filters, the retained global **message formatter**, then each registered handler. An output handler applies its own severity, local transformers, local filter, **output formatter**, then **output consumer**. Global rejection stops all destinations; local rejection affects one. Transformation errors propagate even when a later content filter would reject the event. Severity remains the early gate; [`isLevelEnabled`](#loggerislevelenabledlevel) evaluates no pipeline callbacks.
 
-`LogTransformer` returns the input to retain its identity, or a different complete `LogReplacementInput`. This is a full replacement: own `message` (including explicit undefined), `params` array, the same admitted `LogLevel` object and the identical finite `timestamp` number are required. LogLevel/time provenance is compared against the event captured before the transformation chain; it is not re-resolved or resampled. Optional own `loggerName` must be string or nullish; omission/null/undefined removes it, while an empty string stays. Optional own plain `context` follows the same removal rule; an empty object stays and the container is copied/shallow-frozen. Retaining an internally owned context snapshot retains its identity. Nested payloads remain shared unless the application copies them.
+`LogTransformer` returns the input to retain its identity, or a different complete `LogReplacementInput`. This is a full replacement: own [`message`](#requestmessage) (including explicit undefined), [`params`](#requestparams) array, the same admitted [`LogLevel`](#levelvalue-name) object and the identical finite [`timestamp`](#requesttimestamp) number are required. [`LogLevel`](#levelvalue-name)/time provenance is compared against the event captured before the transformation chain; it is not re-resolved or resampled. Optional own [`loggerName`](#requestloggername) must be string or nullish; omission/null/undefined removes it, while an empty string stays. Optional own plain [`context`](#requestcontext) follows the same removal rule; an empty object stays and the container is copied/shallow-frozen. Retaining an internally owned context snapshot retains its identity. Nested payloads remain shared unless the application copies them.
 
-For a different replacement, synchronous-result validation and result-kind checks occur first. Reject a retired own `timeStamp` descriptor without invoking its getter. Capture own standard descriptors in the order `message`, `params`, `level`, `timestamp`, `loggerName`, `context`, then own string/symbol annotation descriptors, before invoking any standard getter. Missing required own descriptors reject before getters. Read captured standard values once in that fixed order, invoking an own getter once with the result as receiver; setter-only descriptors yield undefined. Inherited fields never supply missing replacement metadata. A thrown descriptor/getter error is preserved and stops work; later property redefinitions do not replace captured descriptors. Copy only returned own annotation descriptors without invoking annotation getters; omitted/inherited annotations are absent. Annotation accessors remain live, and nested context copying retains its existing own-enumerable policy. Nonenumerable standard fields count as present.
+For a different replacement, synchronous-result validation and result-kind checks occur first. Reject a retired own `timeStamp` descriptor without invoking its getter. Capture own standard descriptors in the order [`message`](#requestmessage), [`params`](#requestparams), [`level`](#requestlevel), [`timestamp`](#requesttimestamp), [`loggerName`](#requestloggername), [`context`](#requestcontext), then own string/symbol annotation descriptors, before invoking any standard getter. Missing required own descriptors reject before getters. Read captured standard values once in that fixed order, invoking an own getter once with the result as receiver; setter-only descriptors yield undefined. Inherited fields never supply missing replacement metadata. A thrown descriptor/getter error is preserved and stops work; later property redefinitions do not replace captured descriptors. Copy only returned own annotation descriptors without invoking annotation getters; omitted/inherited annotations are absent. Annotation accessors remain live, and nested context copying retains its existing own-enumerable policy. Nonenumerable standard fields count as present.
 
 Same-record identity returns do not canonicalize a structural input or grant permission to mutate it. Direct helper inputs must be complete valid records; malformed inputs are not eagerly repaired. New replacements become canonical protected records. Transformers must not mutate inputs or shared nested objects. Application callbacks are trusted code and can retain values in closures; these APIs do not provide deep isolation or a general privacy guarantee.
 
-Registration is copy-on-write. An active call retains its captured transformer/filter/handler arrays, message formatter and bound metadata, including during lazy factories and reentrant record/context getters. Nested/later calls see later configuration. Copied/scoped loggers have independent registration arrays but share callbacks. A configured transformer runs even without handlers and the final result is false; an entirely empty or severity-disabled pipeline does not allocate a record or sample the clock. `logLazy` still evaluates its factory at most once after admission and before content stages.
+Registration is copy-on-write. An active call retains its captured transformer/filter/handler arrays, message formatter and bound metadata, including during lazy factories and reentrant record/context getters. Nested/later calls see later configuration. Copied/scoped loggers have independent registration arrays but share callbacks. A configured transformer runs even without handlers and the final result is false; an entirely empty or severity-disabled pipeline does not allocate a record or sample the clock. [`logLazy`](#loggerloglazylevel-factory) still evaluates its factory at most once after admission and before content stages.
 
 Every callback remains synchronous. A returned Promise/thenable is observed and rejected under the existing synchronous-result policy. TypeScript may accept some async output formatter/consumer signatures, generic extra properties or overloads; successful compilation is not permission for asynchronous stage results. Ordinary consumer returns do not affect dispatch, and a registered output handler counts as invoked even if local rules reject it. Logging true does not acknowledge external delivery. Failure isolation must enclose the complete handler if it should include transformations, filtering and output formatting.
 
@@ -2052,7 +2052,7 @@ const logger = new Logger({
 logger.warn('Payment retry required', { orderId: 'ORD-1042' });
 ```
 
-`consoleHandler` is the same function used by the default logger. Independent
+[`consoleHandler`](#consolehandlerrequest) is the same function used by the default logger. Independent
 loggers do not acquire console output automatically. The handler forwards the
 message and parameters without adding name/context prefixes; use a message formatter or
 another handler to display metadata. No factory or per-console configuration is
@@ -2084,7 +2084,7 @@ orderLogger.info('Payment authorised');
 orderLogger.info('Order confirmed');
 ```
 
-`withContext(context)` returns a **new base `Logger` with independently copied
+[`withContext(context)`](#loggerwithcontextcontext) returns a **new base [`Logger`](#loggeroptions) with independently copied
 configuration**, not a live child or necessarily the same subclass. Changes to
 the original logger's name, level, filters, handlers or formatter do not propagate.
 Callback functions and their captured state remain shared. The existing copy
@@ -2093,15 +2093,45 @@ request-context facility.
 
 A context must be a plain object. Its own enumerable string and symbol keys are
 shallow-merged; supplied values override existing keys, including explicit
-undefined values. Metadata keys stay inside `request.context`, so names such as
-`level` cannot overwrite event severity. Own `__proto__` keys are safe data keys.
+undefined values. Metadata keys stay inside [`request.context`](#requestcontext), so names such as
+`level` cannot overwrite event severity. Own [`__proto__`](#[object Object]) keys are safe data keys.
 Getters are read once when binding. The resulting container is copied and
 shallow-frozen, then reused across that logger's records; nested application
 objects are still shared. There is no deep clone or deep freeze.
 
-Named loggers initially copy their name into `request.loggerName`. Explicitly bound contexts (including `{}`) initially appear as `request.context`. Unnamed/unbound loggers initially keep the four-field record shape. Transformers may add, replace or remove either optional metadata field without changing logger configuration.
+Named loggers initially copy their name into [`request.loggerName`](#requestloggername). Explicitly bound contexts (including `{}`) initially appear as [`request.context`](#requestcontext). Unnamed/unbound loggers initially keep the four-field record shape. Transformers may add, replace or remove either optional metadata field without changing logger configuration.
 Formatters and handlers can use these fields, but the console handler deliberately
 does not serialise them automatically. Avoid placing secrets in diagnostic context.
+
+The request logger below keeps its original threshold when the parent changes level. Both loggers write to the same history, and the nested order object is shared.
+
+<!-- prettier-ignore-start -->
+
+<!-- example:context-history -->
+```javascript
+const { Logger, LogLevel, createMemoryHandler } = require("go-logs");
+
+const history = createMemoryHandler({ capacity: 20 });
+const order = { state: "pending" };
+const logger = new Logger({ level: LogLevel.INFO, handlers: [history] });
+const operationLogger = logger.withContext({ requestId: "REQ-218", order });
+
+logger.setLevel(LogLevel.ERROR);
+operationLogger.info("Order confirmed", order);    // => true
+logger.info("Below the parent's new threshold");   // => false
+order.state = "completed";
+
+const [record] = history.getRecords();
+record.context.requestId;                          // => "REQ-218"
+record.context.order.state;                        // => "completed"
+record.params[0] === order;                        // => true
+
+logger.error("Payment failed");                    // => true
+history.getRecords().length;                       // => 2
+history.clear();
+```
+
+<!-- prettier-ignore-end -->
 
 ### Per-destination filtering and formatting
 
@@ -2132,16 +2162,16 @@ console.log(errors.getRecords().map(request => request.message));  // => ["Payme
 
 <!-- prettier-ignore-end -->
 
-`createHandler(handler, options?)` returns an ordinary handler. Options:
+[`createHandler(handler, options?)`](#createhandlerhandler-options) returns an ordinary handler. Options:
 
 <!-- prettier-ignore -->
 | Option | Behaviour |
 | --- | --- |
-| `level` | Optional minimum severity, resolved at creation; omitted means no local threshold. `OFF` disables this destination. |
+| `level` | Optional minimum severity, resolved at creation; omitted means no local threshold. [`OFF`](#leveloff) disables this destination. |
 | `filter` | Optional synchronous request predicate, applied after local severity. Nullish means none. |
 | `formatter` | Optional synchronous request-to-message formatter, applied after the local filter. Nullish means none. |
 
-Order for a `createHandler()` destination: global severity → global transformers → global filters → global message formatter → local severity → local filter → local message formatter → underlying handler. A destination
+Order for a [`createHandler()`](#createhandlerhandler-options) destination: global severity → global transformers → global filters → global message formatter → local severity → local filter → local message formatter → underlying handler. A destination
 cannot recover an entry rejected globally. Config options are snapshotted when
 the wrapper is created; changing the options object later has no effect.
 
@@ -2151,7 +2181,7 @@ original record; identity formatting reuses it. This is **not deep isolation**:
 mutating shared parameters or nested payloads remains observable. Callbacks keep
 the logger receiver, are synchronous, and propagate errors. Handler return values
 are ignored and their thenable check runs once. A wrapper that rejects an entry is
-still an invoked registered handler, so `log()` may return true without output.
+still an invoked registered handler, so [`log()`](#loggerloglevel-message-params) may return true without output.
 
 ### Bounded diagnostic history
 
@@ -2172,8 +2202,8 @@ history.clear();
 
 <!-- prettier-ignore-end -->
 
-The returned function is directly usable as a handler. `getRecords()` returns a
-new array in insertion order (not sorted by timestamp); `clear()` releases the
+The returned function is directly usable as a handler. [`getRecords()`](#memorygetrecords) returns a
+new array in insertion order (not sorted by timestamp); [`clear()`](#memoryclear) releases the
 buffer's record references without unregistering the handler. Both methods also
 work when destructured. Previously returned arrays remain unchanged.
 
@@ -2213,7 +2243,7 @@ LogLevel("unknown");        // => throws TypeError
 
 Known names are exact, lowercase names. Decimal numeric strings may include surrounding whitespace, a sign, a decimal point, or scientific notation. Empty strings, hexadecimal strings, booleans, arbitrary objects, `NaN`, and infinities are not severities. Custom finite numeric levels retain their numeric ordering; `0` always means OFF. ALL is the built-in threshold `1`, so custom severities below `1` require a lower nonzero threshold.
 
-The built-in `LogLevel.values` enumeration is readonly and is not a custom-level registry. Pass custom levels directly to loggers instead of appending them to that array.
+The built-in [`LogLevel.values`](#levelvalues) enumeration is readonly and is not a custom-level registry. Pass custom levels directly to loggers instead of appending them to that array.
 
 ### Adding, removing, and copying configuration
 
@@ -2294,34 +2324,34 @@ new LogRequest(request) === request;  // => false; copy construction
 <!-- prettier-ignore-end -->
 
 The four core own fields are enumerable, nonwritable, and nonconfigurable.
-Optional `loggerName` and `context` fields have the same descriptors when present.
-Direct construction accepts `loggerName` (string-converted unless nullish) and a
-plain-object `context` (copied and shallow-frozen unless nullish). Nullish metadata
+Optional [`loggerName`](#requestloggername) and [`context`](#requestcontext) fields have the same descriptors when present.
+Direct construction accepts [`loggerName`](#requestloggername) (string-converted unless nullish) and a
+plain-object [`context`](#requestcontext) (copied and shallow-frozen unless nullish). Nullish metadata
 is omitted. These field names are reserved; do not use them for unrelated annotations. This is **shallow field protection**, not deep immutability. Object messages and parameter values are neither cloned nor deep-frozen. A callback that mutates the parameter array changes what later callbacks observe.
 
-Logger-created records always contain a resolved `LogLevel`, an array of parameters (possibly empty), and a numeric timestamp. Directly constructed requests may omit `message`, `level`, or `params`; a direct `params` value is preserved even when it is not an array. An explicit null level remains null. Timestamp input can be a finite number, valid `Date`, valid date string, or null; omitted timestamps use `Date.now()`. Invalid dates and nonfinite numbers throw `RangeError`; unsupported timestamp types throw `TypeError`.
+Logger-created records always contain a resolved [`LogLevel`](#levelvalue-name), an array of parameters (possibly empty), and a numeric timestamp. Directly constructed requests may omit [`message`](#requestmessage), [`level`](#requestlevel), or [`params`](#requestparams); a direct [`params`](#requestparams) value is preserved even when it is not an array. An explicit null level remains null. Timestamp input can be a finite number, valid `Date`, valid date string, or null; omitted timestamps use `Date.now()`. Invalid dates and nonfinite numbers throw `RangeError`; unsupported timestamp types throw `TypeError`.
 
 ### Configuration contracts
 
-`new Logger(options?)` creates a logger. Options are a plain object containing optional `name`, `level`, `transformers`, `filters`, `handlers`, `formatter`, and `context`; nullish constructor arguments use defaults. Null-prototype and cross-realm plain objects are supported. Callback collections must be arrays of functions (nullish means empty); unsupported collections and invalid members throw `TypeError`. An omitted or undefined constructor level defaults to ALL; an explicitly invalid level, including null, throws. Calling `setLevel()` without a valid argument also throws.
+[`new Logger(options?)`](#loggeroptions) creates a logger. Options are a plain object containing optional `name`, `level`, `transformers`, `filters`, `handlers`, `formatter`, and `context`; nullish constructor arguments use defaults. Null-prototype and cross-realm plain objects are supported. Callback collections must be arrays of functions (nullish means empty); unsupported collections and invalid members throw `TypeError`. An omitted or undefined constructor level defaults to ALL; an explicitly invalid level, including null, throws. Calling [`setLevel()`](#loggersetlevellevel) without a valid argument also throws.
 
-Configure the shared default with `defaultLogger` and the same instance methods. Named logging functions provide receiver-independent default logging.
+Configure the shared default with [`defaultLogger`](#defaultlogger) and the same instance methods. Named logging functions provide receiver-independent default logging.
 
-`defaultLogger` is the shared instance, initialized when its root or instance entry loads. It installs its console handler once. Clearing the default logger's handlers is respected and does not silently reinstall output.
+[`defaultLogger`](#defaultlogger) is the shared instance, initialized when its root or instance entry loads. It installs its console handler once. Clearing the default logger's handlers is respected and does not silently reinstall output.
 
 ### Console routing
 
 <!-- prettier-ignore -->
 | Built-in | Value | Name | Default console method |
 | --- | ---: | --- | --- |
-| `LogLevel.OFF` | 0 | `off` | No dispatch. |
-| `LogLevel.ALL` | 1 | `all` | `log` |
-| `LogLevel.TRACE` | 100 | `trace` | `trace` |
-| `LogLevel.DEBUG` | 200 | `debug` | `debug` |
-| `LogLevel.INFO` | 300 | `info` | `info` |
-| `LogLevel.WARN` | 400 | `warn` | `warn` |
-| `LogLevel.ERROR` | 500 | `error` | `error` |
-| `LogLevel.FATAL` | 600 | `fatal` | `error` |
+| [`LogLevel.OFF`](#leveloff) | 0 | `off` | No dispatch. |
+| [`LogLevel.ALL`](#levelall) | 1 | `all` | `log` |
+| [`LogLevel.TRACE`](#leveltrace) | 100 | `trace` | `trace` |
+| [`LogLevel.DEBUG`](#leveldebug) | 200 | `debug` | `debug` |
+| [`LogLevel.INFO`](#levelinfo) | 300 | `info` | `info` |
+| [`LogLevel.WARN`](#levelwarn) | 400 | `warn` | `warn` |
+| [`LogLevel.ERROR`](#levelerror) | 500 | `error` | `error` |
+| [`LogLevel.FATAL`](#levelfatal) | 600 | `fatal` | `error` |
 
 Console routing uses the level's name, including named custom levels. Unknown custom names fall back to `console.log`; a missing/noncallable target method also falls back to `console.log`. Methods are looked up at call time and invoked with the selected console as receiver, including when a method accessor replaces the global console. A console supplied after import is used on subsequent calls.
 
@@ -2333,7 +2363,7 @@ These readonly, enumerable fields describe one event. Optional metadata fields a
 
 ### Memory handler contracts
 
-The function returned by `createMemoryHandler(options?)` is an ordinary synchronous handler. Capacity defaults to 100 records and must be an integer from 1 to 4294967295.
+The function returned by [`createMemoryHandler(options?)`](#creatememoryhandleroptions) is an ordinary synchronous handler. Capacity defaults to 100 records and must be an integer from 1 to 4294967295.
 
 Both attached methods are safe to destructure. Capacity limits records, not the bytes held by their payloads.
 
@@ -2343,7 +2373,7 @@ A logging call returns `true` when at least one captured handler is invoked and 
 
 Invalid per-message levels and global-filter rejection return false. Invalid logger configuration throws `TypeError`. Exceptions from invoked callbacks propagate unchanged and stop later callbacks. A handler failure can occur after an earlier handler has already run; there is no transactional rollback.
 
-Callbacks must be synchronous. Promise/thenable results from lazy factories, transformers, filters, message/output formatters, handlers or output consumers throw `TypeError`; the returned result is observed to prevent an additional unhandled rejection. This includes browser host objects such as `document.all` with a callable `then` member, despite their legacy `typeof` result. Ordinary nonthenable host values retain their identity and filter truthiness. Primitive results do not trigger prototype `then` lookups. Fulfillment payloads are discarded without inspecting nested thenables. Its asynchronous result is not awaited or used, asynchronous side effects are not cancelled, and independent promises created by user callbacks remain their responsibility. The optional `createAsyncDelivery` adapter admits output synchronously and performs asynchronous sends outside logger dispatch. It has explicit prefix-drain and close operations; no retry or transport flush is provided. The optional memory handler retains already-delivered records; it is not a delivery buffer. TypeScript catches common signature mistakes but does not prove that every callback is synchronous.
+Callbacks must be synchronous. Promise/thenable results from lazy factories, transformers, filters, message/output formatters, handlers or output consumers throw `TypeError`; the returned result is observed to prevent an additional unhandled rejection. This includes browser host objects such as `document.all` with a callable `then` member, despite their legacy `typeof` result. Ordinary nonthenable host values retain their identity and filter truthiness. Primitive results do not trigger prototype `then` lookups. Fulfillment payloads are discarded without inspecting nested thenables. Its asynchronous result is not awaited or used, asynchronous side effects are not cancelled, and independent promises created by user callbacks remain their responsibility. The optional [`createAsyncDelivery`](#createasyncdeliverysend-options) adapter admits output synchronously and performs asynchronous sends outside logger dispatch. It has explicit prefix-drain and close operations; no retry or transport flush is provided. The optional memory handler retains already-delivered records; it is not a delivery buffer. TypeScript catches common signature mistakes but does not prove that every callback is synchronous.
 
 For compatibility, configured global transformers, filters and the global message formatter still run after severity acceptance when no handlers are registered; the logging result is then false. A severity-rejected call runs no pipeline callbacks.
 
@@ -2377,13 +2407,7 @@ const consoleOutput = createOutputHandler(
 const logger = new Logger({
   name: 'payments',
   level: LogLevel.INFO,
-  context: { requestId: 'REQ-42' },
-  transformers: [
-    (request) =>
-      Object.assign({}, request, {
-        context: Object.assign({}, request.context, { service: 'checkout' })
-      })
-  ],
+  context: { service: 'checkout', requestId: 'REQ-42' },
   handlers: [history, consoleOutput]
 });
 
@@ -2391,7 +2415,7 @@ logger.info('Order received', { orderId: 'ORD-42' });
 logger.warn('Retrying payment', { orderId: 'ORD-42' });
 ```
 
-Both records enter history with the added service context. The console handler admits the warning and prints this line.
+Both records enter history with the bound service context. The console handler admits the warning and prints this line.
 
 ```text
 [checkout] warn: Retrying payment
@@ -2634,7 +2658,7 @@ history.getRecords()[0] === failures[0].request;  // => true
 
 <!-- prettier-ignore-end -->
 
-The wrapper preserves the logger receiver and forwards callback results. Wrapping the complete `createHandler()` destination also covers its local filtering, formatting and synchronous-result validation. The reporter receives the original event passed to that wrapper.
+The wrapper preserves the logger receiver and forwards callback results. Wrapping the complete [`createHandler()`](#createhandlerhandler-options) destination also covers its local filtering, formatting and synchronous-result validation. The reporter receives the original event passed to that wrapper.
 
 Use a synchronous reporting callback and a separate, nonrecursive reporting channel. If the reporter itself throws, that exception propagates and later handlers stop. Isolation does not make asynchronous callbacks supported or roll back earlier output. See [Return values and errors](#return-values-and-errors).
 
@@ -2744,7 +2768,7 @@ runDelivery().catch(error => console.error(error));
 
 <!-- prettier-ignore-end -->
 
-The logging result confirms synchronous dispatch, while `queue.close()` completes after the queue has attempted its deliveries. Inspect the application's failure channel for unsuccessful deliveries. Queue-full or closed enqueueing throws synchronously; the ordinary logger error policy applies.
+The logging result confirms synchronous dispatch, while [`queue.close()`](#deliveryclose) completes after the queue has attempted its deliveries. Inspect the application's failure channel for unsuccessful deliveries. Queue-full or closed enqueueing throws synchronously; the ordinary logger error policy applies.
 
 Removing the handler does not close or drain its resource. This example unregisters it before closing, and the copied primitive fields are independent of later order mutation. Choose a schema, capacity, backpressure and shutdown policy for your application. This fixture provides no retry or durability guarantee, and record capacity does not bound payload bytes. See [Dispatch results](#return-values-and-errors) and [History ownership](#bounded-diagnostic-history).
 
@@ -2752,15 +2776,15 @@ Removing the handler does not close or drain its resource. This example unregist
 
 See the [compiler requirements and verified matrix](../README.md#typescript). TypeScript 7 consumers use Node16/NodeNext or Bundler resolution because legacy Node10 resolution was removed. This does not raise the library's TypeScript 4.3.5 minimum for compilers that provide legacy resolution.
 
-Declarations cover the package root, every public function subpath, and the legacy source entries. `LoggingRequest` describes stronger guarantees for logger-created records; manually constructed `LogRequest` fields may be omitted. Complete inferred constructor inputs also preserve those guarantees for handlers, while partial, nullable, widened or explicitly generic inputs retain conservative field types. Inferred request-input unions preserve each branch's message and parameter types, including differently shaped object messages. No TypeScript runtime dependency is required. Callback types catch common signature mistakes but cannot prove synchronous execution.
+Declarations cover the package root, every public function subpath, and the legacy source entries. `LoggingRequest` describes stronger guarantees for logger-created records; manually constructed [`LogRequest`](#logrequestdata) fields may be omitted. Complete inferred constructor inputs also preserve those guarantees for handlers, while partial, nullable, widened or explicitly generic inputs retain conservative field types. Inferred request-input unions preserve each branch's message and parameter types, including differently shaped object messages. No TypeScript runtime dependency is required. Callback types catch common signature mistakes but cannot prove synchronous execution.
 
-Logger construction accepts readonly transformer, filter and handler arrays and copies them. The existing `LoggerOptions` filter/handler fields remain mutable for callers that edit options before construction.
+[`Logger`](#loggeroptions) construction accepts readonly transformer, filter and handler arrays and copies them. The existing [`LoggerOptions`](#loggeroptions) filter/handler fields remain mutable for callers that edit options before construction.
 
-`createHandler` preserves the receiver requirements of its handler, filter and formatter. A wrapper around predeclared receiver-free or bound callbacks can be called directly, including `createHandler(createMemoryHandler())`. Receiver-dependent wrappers must be called with an appropriate receiver; optional or union-valued callbacks retain any possible requirement. `LogHandler<Receiver>`, `LogFilter<Receiver>`, `LogFormatter<Receiver>` and `HandlerOptions<Receiver>` support explicit custom receivers and default to `Logger`.
+[`createHandler`](#createhandlerhandler-options) preserves the receiver requirements of its handler, filter and formatter. A wrapper around predeclared receiver-free or bound callbacks can be called directly, including `createHandler(createMemoryHandler())`. Receiver-dependent wrappers must be called with an appropriate receiver; optional or union-valued callbacks retain any possible requirement. `LogHandler<Receiver>`, `LogFilter<Receiver>`, `LogFormatter<Receiver>` and `HandlerOptions<Receiver>` support explicit custom receivers and default to [`Logger`](#loggeroptions).
 
-Inline callbacks retain the contextual `Logger` receiver used by existing logging examples, even when their bodies do not use `this`. For a directly called wrapper, use predeclared receiver-free callbacks or annotate inline callbacks with `this: void`. An explicit `this: undefined` remains distinct: use `.call(undefined, request)`. Widening a callback or its options to a logger-dependent type intentionally loses receiver-free precision; the declarations cannot recover requirements erased by a caller's annotation.
+Inline callbacks retain the contextual [`Logger`](#loggeroptions) receiver used by existing logging examples, even when their bodies do not use `this`. For a directly called wrapper, use predeclared receiver-free callbacks or annotate inline callbacks with `this: void`. An explicit `this: undefined` remains distinct: use `.call(undefined, request)`. Widening a callback or its options to a logger-dependent type intentionally loses receiver-free precision; the declarations cannot recover requirements erased by a caller's annotation.
 
-When mapping input data, use `inputs.map(data => LogRequest(data))` to preserve payload inference. Passing the callable/constructable `LogRequest` directly to `map` produces `LogRequest<unknown, unknown>[]`; TypeScript does not contextually infer the hybrid factory and constructor. Both forms validate the request input fields.
+When mapping input data, use `inputs.map(data => LogRequest(data))` to preserve payload inference. Passing the callable/constructable [`LogRequest`](#logrequestdata) directly to `map` produces `LogRequest<unknown, unknown>[]`; TypeScript does not contextually infer the hybrid factory and constructor. Both forms validate the request input fields.
 
 ```typescript
 import { LogRequest } from 'go-logs';
@@ -2808,7 +2832,7 @@ goLogs.error("Request failed");
 
 <!-- prettier-ignore-end -->
 
-Source entries export their primary value as the default export: a constructor, function, or the `defaultLogger` instance. Import the severity constructor as `LogLevel`; logging functions and the default instance are separate exports. Import them from the package root or their focused entries.
+Source entries export their primary value as the default export: a constructor, function, or the [`defaultLogger`](#defaultlogger) instance. Import the severity constructor as [`LogLevel`](#levelvalue-name); logging functions and the default instance are separate exports. Import them from the package root or their focused entries.
 
 <!-- prettier-ignore-start -->
 
@@ -2833,7 +2857,7 @@ Use `new Logger(options)` for ordinary construction. `Logger(existingLogger)` re
 
 ## Performance
 
-Severity checks avoid allocating custom LogLevel objects for rejected calls. Empty pipelines return before allocating a record or sampling the clock. Configured global transformers, filters and the global message formatter still run after severity acceptance when no handlers are registered; the logging result is then `false`. Registration arrays use copy-on-write snapshots so reentrant logging observes a consistent pipeline.
+Severity checks avoid allocating custom [`LogLevel`](#levelvalue-name) objects for rejected calls. Empty pipelines return before allocating a record or sampling the clock. Configured global transformers, filters and the global message formatter still run after severity acceptance when no handlers are registered; the logging result is then `false`. Registration arrays use copy-on-write snapshots so reentrant logging observes a consistent pipeline.
 
 Name/context metadata adds record fields; context containers are copied and frozen when bound. Message formatting creates a replacement record when the message changes. A transformer returning different replacement data creates a canonical replacement record even when its message is unchanged. Output formatting returns an output value without replacing the record; allocations inside the formatter depend on application code. Memory insertion is constant-time; snapshots copy retained references in insertion order. Capacity bounds records, not bytes held by their payloads. Already ordered histories use native array copying; wrapped histories copy two spans.
 
@@ -2847,6 +2871,6 @@ npm run benchmark:api
 
 See the [benchmark guide](https://github.com/fishgoldworks/go-logs/blob/master/benchmarks/README.md) for comparison settings and limitations. Measurements exclude real console, file and network I/O and are not application-throughput guarantees. Use matching source or bundle entry points for comparisons.
 
-Keep configuration changes outside hot loops, reuse explicit custom LogLevel objects when practical, and use `isLevelEnabled(level)` or `logLazy(level, factory)` for expensive payloads. Lazy logging is not promised to outperform an explicit guard. Neither `isLevelEnabled()` nor a logger with no handlers guarantees delivery.
+Keep configuration changes outside hot loops, reuse explicit custom [`LogLevel`](#levelvalue-name) objects when practical, and use [`isLevelEnabled(level)`](#loggerislevelenabledlevel) or [`logLazy(level, factory)`](#loggerloglazylevel-factory) for expensive payloads. Lazy logging is not promised to outperform an explicit guard. Neither [`isLevelEnabled()`](#loggerislevelenabledlevel) nor a logger with no handlers guarantees delivery.
 
-The output pipeline types are `LogTransformer<Receiver>`, `LogReplacementInput`, `LogOutputFormatter<Output, Receiver>`, `LogConsumer<Output, Receiver>` and `OutputHandlerOptions<Output, Receiver>`. Formatter-first inference couples output to consumption, including generic wrappers and custom/bound receivers. Runtime validation remains authoritative for synchronous results, own fields, plain context and original LogLevel/time identity.
+The output pipeline types are [`LogTransformer<Receiver>`](#record-transformations-and-output-consumption), [`LogReplacementInput`](#record-transformations-and-output-consumption), [`LogOutputFormatter<Output, Receiver>`](#createoutputhandlerformatter-options), [`LogConsumer<Output, Receiver>`](#createoutputhandlerformatter-options) and [`OutputHandlerOptions<Output, Receiver>`](#createoutputhandlerformatter-options). Formatter-first inference couples output to consumption, including generic wrappers and custom/bound receivers. Runtime validation remains authoritative for synchronous results, own fields, plain context and original [`LogLevel`](#levelvalue-name)/time identity.

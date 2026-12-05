@@ -546,6 +546,13 @@ test('consumer layout includes source subpaths and excludes development metadata
   assert(consumer.files.includes('docs/API.md'));
   const files = sourceFiles();
 
+  assert(consumer.files.includes('docs/migration.md'));
+  assert.equal(consumer.exports['./docs/migration.md'], './docs/migration.md');
+  assert(files.includes('docs/migration.md'));
+  assert(!consumer.files.includes('migration.md'));
+  assert(!Object.hasOwn(consumer.exports, './migration.md'));
+  assert(!files.includes('migration.md'));
+
   for (const name of ['logger-pipeline', 'output-handler-pipeline']) {
     assert(consumer.files.includes('docs/' + name + '.png'), 'Ship images linked from the README');
     assert(files.includes('docs/' + name + '.png'));

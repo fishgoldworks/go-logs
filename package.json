@@ -9,10 +9,17 @@
     "url": "https://github.com/fishgoldworks"
   },
   "keywords": [
-    "log",
-    "logger",
     "logging",
-    "log levels"
+    "logger",
+    "log",
+    "structured logging",
+    "log levels",
+    "log filtering",
+    "log context",
+    "log handlers",
+    "json logging",
+    "in-memory logging",
+    "async log delivery"
   ],
   "homepage": "https://github.com/fishgoldworks/go-logs",
   "repository": {
